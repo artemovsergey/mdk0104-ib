@@ -22,4 +22,6 @@ exclude = [
   '^http://prep\.scc/',
   # Собственная публикация: job links может стартовать раньше pages.
   '^https://[^/]+\.github\.io/',
+  # Локальный сервер из примеров практик (curl, OpenAPI): из CI недоступен.
+  '^http://localhost(:\d+)?/',
 ]
