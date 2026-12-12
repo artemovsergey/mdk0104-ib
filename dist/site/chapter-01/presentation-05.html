@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Презентация к занятию 4-l5</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<section class="slide" id="slide-1">
+<h1 id="entity-framework-core-orm-для-c">Entity Framework Core: ORM для C</h1>
+<p>МДК 01.04 · ИБ-243 · занятие 4-l5 · 2 часа</p>
+</section>
+<section class="slide" id="slide-2">
+<h2 id="план-лекции">План лекции</h2>
+<ol type="1">
+<li>Зачем нужен ORM</li>
+<li><code>DbContext</code> и <code>DbSet</code></li>
+<li>Модель, соглашения и миграции</li>
+<li>LINQ-запросы и их трансляция в SQL</li>
+<li>Отслеживание изменений и <code>SaveChanges</code></li>
+<li>Связи сущностей и асинхронные методы</li>
+</ol>
+</section>
+<section class="slide" id="slide-3">
+<h2 id="классы-и-таблицы-живут-в-разных-мирах">Классы и таблицы живут в разных мирах</h2>
+<ul>
+<li>В коде книга — объект с названием, годом и автором</li>
+<li>В базе — строка <code>Books</code> и числовая ссылка на <code>Authors</code></li>
+<li>Пока сущностей мало, ручной SQL терпим</li>
+<li>Двадцать сущностей и двести запросов дают больше кода, чем логика</li>
+</ul>
+</section>
+<section class="slide" id="slide-4">
+<h2 id="orm-переводит-c-в-sql-и-обратно">ORM переводит C# в SQL и обратно</h2>
+<ul>
+<li>ORM сопоставляет классы таблицам, объекты строкам, свойства столбцам</li>
+<li>Entity Framework Core — ORM для .NET от Microsoft</li>
+<li>Провайдер знает диалект SQL своей СУБД</li>
+<li>EF Core материализует объекты из строк</li>
+<li>Передаёт значения параметрами и помнит изменения</li>
+</ul>
+</section>
+<section class="slide" id="slide-5">
+<h2 id="orm-переводит-linq-в-sql-а-строки-превращает-в-объекты">ORM переводит LINQ в SQL, а строки превращает в объекты</h2>
+<figure>
+<img src="assets/diagrams/4-l5/orm-role.svg" alt="ORM переводит LINQ в SQL, а строки результата превращает в объекты" />
+<figcaption aria-hidden="true">ORM переводит LINQ в SQL, а строки результата превращает в объекты</figcaption>
+</figure>
+<p>Схема 1. Роль ORM между объектами и таблицами.</p>
+</section>
+<section class="slide" id="slide-6">
+<h2 id="без-orm-sql-пишут-и-разбирают-вручную">Без ORM SQL пишут и разбирают вручную</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> <span class="op">(</span>SqliteCommand insert <span class="op">=</span> connection<span class="op">.</span><span class="fu">CreateCommand</span><span class="op">())</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    insert<span class="op">.</span><span class="fu">CommandText</span> <span class="op">=</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;INSERT INTO Books (Title) VALUES&quot;</span> <span class="op">+</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot; (&#39;Евгений Онегин&#39;), (&#39;Война и мир&#39;),&quot;</span> <span class="op">+</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot; (&#39;Анна Каренина&#39;)&quot;</span><span class="op">;</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    insert<span class="op">.</span><span class="fu">ExecuteNonQuery</span><span class="op">();</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-7">
+<h2 id="с-ef-core-запрос-описывают-объектами">С EF Core запрос описывают объектами</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LibraryContext context <span class="op">=</span> Db<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>Db<span class="op">.</span><span class="fu">Seed</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>Book book <span class="kw">in</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Id</span><span class="op">))</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{book.Id}: {book.Title}&quot;</span><span class="op">);</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-8">
+<h2 id="orm-не-отменяет-sql">ORM не отменяет SQL</h2>
+<ul>
+<li>Сложный запрос смотрят через <code>ToQueryString</code></li>
+<li>План выполнения и индексы проверяют в базе</li>
+<li>ORM экономит на однообразном коде, а не скрывает СУБД</li>
+</ul>
+</section>
+<section class="slide" id="slide-9">
+<h2 id="dbcontext-единица-работы-с-базой"><code>DbContext</code> — единица работы с базой</h2>
+<ul>
+<li>Рабочая сессия: модель, соединение, запросы</li>
+<li>Копит изменения до <code>SaveChanges</code></li>
+<li>Похож на корзину покупок: правите, потом отправляете</li>
+<li>Не потокобезопасен и живёт одну операцию</li>
+</ul>
+</section>
+<section class="slide" id="slide-10">
+<h2 id="dbsett-таблица-сущности-в-коде"><code>DbSet&lt;T&gt;</code> — таблица сущности в коде</h2>
+<ul>
+<li>Реализует <code>IQueryable&lt;T&gt;</code>: по нему пишут LINQ</li>
+<li>Реализует <code>IEnumerable&lt;T&gt;</code>: его перебирают в <code>foreach</code></li>
+<li>Один экземпляр контекста не делят между потоками</li>
+</ul>
+</section>
+<section class="slide" id="slide-11">
+<h2 id="контекст-объявляет-таблицы-свойствами-dbset">Контекст объявляет таблицы свойствами <code>DbSet</code></h2>
+<div class="sourceCode" id="cb3"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">partial</span> <span class="kw">class</span> LibraryContext <span class="op">:</span> DbContext</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LibraryContext</span><span class="op">(</span>DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> options<span class="op">)</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>options<span class="op">)</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DbSet<span class="op">&lt;</span>Book<span class="op">&gt;</span> Books <span class="op">=&gt;</span> Set<span class="op">&lt;</span>Book<span class="op">&gt;();</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DbSet<span class="op">&lt;</span>Author<span class="op">&gt;</span> Authors <span class="op">=&gt;</span> Set<span class="op">&lt;</span>Author<span class="op">&gt;();</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-12">
+<h2 id="контекст-держит-dbset-трекер-и-два-пути-в-базу">Контекст держит <code>DbSet</code>, трекер и два пути в базу</h2>
+<figure>
+<img src="assets/diagrams/4-l5/dbcontext-work.svg" alt="Устройство DbContext: DbSet для сущностей, ChangeTracker и два пути в базу" />
+<figcaption aria-hidden="true">Устройство DbContext: DbSet для сущностей, ChangeTracker и два пути в базу</figcaption>
+</figure>
+<p>Схема 2. Чтение через <code>SELECT</code>, запись через <code>SaveChanges</code>.</p>
+</section>
+<section class="slide" id="slide-13">
+<h2 id="add-меняет-память-savechanges-пишет-в-базу"><code>Add</code> меняет память, <code>SaveChanges</code> пишет в базу</h2>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LibraryContext context <span class="op">=</span> Db<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Add</span><span class="op">(</span><span class="kw">new</span> Book</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    Title <span class="op">=</span> <span class="st">&quot;Герой нашего времени&quot;</span><span class="op">,</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    Year <span class="op">=</span> <span class="dv">1840</span><span class="op">,</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    Author <span class="op">=</span> <span class="kw">new</span> Author <span class="op">{</span> Name <span class="op">=</span> <span class="st">&quot;Лермонтов&quot;</span> <span class="op">},</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> beforeSave <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Count</span><span class="op">();</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в базе до SaveChanges: {beforeSave} книг&quot;</span><span class="op">);</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> afterSave <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Count</span><span class="op">();</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в базе после SaveChanges: {afterSave} книг&quot;</span><span class="op">);</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-14">
+<h2 id="ошибка-один-статический-dbcontext">Ошибка: один статический <code>DbContext</code></h2>
+<ul>
+<li>Копит отслеживаемые объекты и устаревает</li>
+<li>Падает при одновременных запросах</li>
+<li>Сообщение: <code>A second operation was started on this context instance</code></li>
+<li>Создавайте контекст на единицу работы</li>
+<li>Освобождайте через <code>using</code> или <code>await using</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-15">
+<h2 id="модель-строится-из-классов-по-соглашениям">Модель строится из классов по соглашениям</h2>
+<ul>
+<li><code>Id</code> или <code>&lt;ИмяТипа&gt;Id</code> становится первичным ключом</li>
+<li>Ссылка <code>Author</code> и <code>AuthorId</code> дают внешний ключ</li>
+<li><code>List&lt;Book&gt;</code> становится навигацией коллекции</li>
+<li><code>string</code> обязателен, <code>string?</code> необязателен</li>
+<li>Имя таблицы берётся из <code>DbSet</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-16">
+<h2 id="сущность-обычный-класс-с-ключом-и-ссылками">Сущность — обычный класс с ключом и ссылками</h2>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Book</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Id <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="st">&quot;&quot;</span><span class="op">;</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Year <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> AuthorId <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> Author Author <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="kw">null</span><span class="op">!;</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-17">
+<h2 id="fluent-api-сильнее-атрибутов">Fluent API сильнее атрибутов</h2>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">partial</span> <span class="kw">class</span> LibraryContext</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">OnModelCreating</span><span class="op">(</span>ModelBuilder model<span class="op">)</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>        model<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;()</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Property</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">)</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">HasMaxLength</span><span class="op">(</span><span class="dv">200</span><span class="op">)</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">IsRequired</span><span class="op">();</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>        model<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;()</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">HasIndex</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">).</span><span class="fu">IsUnique</span><span class="op">();</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-18">
+<h2 id="ошибка-индекс-по-строке-без-длины">Ошибка: индекс по строке без длины</h2>
+<ul>
+<li>В SQL Server индекс по <code>nvarchar(max)</code> не создать</li>
+<li>Миграция падает с ошибкой</li>
+<li><code>HasMaxLength(200)</code> задаёт реальный тип столбца</li>
+</ul>
+</section>
+<section class="slide" id="slide-19">
+<h2 id="code-first-или-database-first">Code First или Database First</h2>
+<ul>
+<li>Code First: код модели — источник правды</li>
+<li>Database First: база уже есть, классы генерирует <code>dotnet ef dbcontext scaffold</code></li>
+<li>Выбирайте по тому, что уже существует в проекте</li>
+</ul>
+</section>
+<section class="slide" id="slide-20">
+<h2 id="миграция-хранит-историю-схемы">Миграция хранит историю схемы</h2>
+<ul>
+<li>Файл с методами <code>Up</code> и <code>Down</code> и снимком модели</li>
+<li><code>dotnet ef migrations add InitialCreate</code> создаёт миграцию</li>
+<li><code>dotnet ef database update</code> применяет её</li>
+<li><code>__EFMigrationsHistory</code> хранит применённые</li>
+</ul>
+</section>
+<section class="slide" id="slide-21">
+<h2 id="миграции-запускают-двумя-командами">Миграции запускают двумя командами</h2>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef migrations add InitialCreate</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef database update</span></code></pre></div>
+</section>
+<section class="slide" id="slide-22">
+<h2 id="модель-превращается-в-ddl">Модель превращается в DDL</h2>
+<pre class="text"><code>CREATE TABLE &quot;Authors&quot; (
+    &quot;Id&quot; INTEGER NOT NULL CONSTRAINT &quot;PK_Authors&quot; PRIMARY KEY AUTOINCREMENT,
+    &quot;Name&quot; TEXT NOT NULL
+);
+CREATE INDEX &quot;IX_Books_AuthorId&quot; ON &quot;Books&quot; (&quot;AuthorId&quot;);
+CREATE UNIQUE INDEX &quot;IX_Books_Title&quot; ON &quot;Books&quot; (&quot;Title&quot;);</code></pre>
+</section>
+<section class="slide" id="slide-23">
+<h2 id="ensurecreated-нельзя-смешивать-с-миграциями"><code>EnsureCreated</code> нельзя смешивать с миграциями</h2>
+<ul>
+<li><code>EnsureCreated</code> создаёт схему без истории</li>
+<li>В базе нет <code>__EFMigrationsHistory</code></li>
+<li><code>database update</code> попробует создать существующие таблицы</li>
+<li>Для тестов и демонстраций одно, для сопровождения другое</li>
+</ul>
+</section>
+<section class="slide" id="slide-24">
+<h2 id="iqueryable-хранит-дерево-выражений"><code>IQueryable</code> хранит дерево выражений</h2>
+<ul>
+<li><code>IQueryable&lt;T&gt;</code> описывает запрос, а не результат</li>
+<li>Лямбда представлена узлами дерева</li>
+<li>Провайдер читает дерево и переводит в SQL</li>
+<li><code>IEnumerable&lt;T&gt;</code> выполняет LINQ в памяти</li>
+</ul>
+</section>
+<section class="slide" id="slide-25">
+<h2 id="запрос-выполняется-при-перечислении">Запрос выполняется при перечислении</h2>
+<ul>
+<li><code>Where</code>, <code>OrderBy</code>, <code>Select</code> только добавляют узлы</li>
+<li>SQL идёт в <code>foreach</code>, <code>ToList</code>, <code>Count</code>, <code>First</code></li>
+<li>Это называется отложенным выполнением</li>
+<li>Ранний <code>ToList</code> или <code>AsEnumerable</code> тащит всю таблицу</li>
+</ul>
+</section>
+<section class="slide" id="slide-26">
+<h2 id="toquerystring-показывает-sql-без-выполнения"><code>ToQueryString</code> показывает SQL без выполнения</h2>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>IQueryable<span class="op">&lt;</span>Book<span class="op">&gt;</span> query <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span> <span class="op">&gt;</span> <span class="dv">1850</span><span class="op">)</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">);</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;запрос построен, в базу ещё не ходили&quot;</span><span class="op">);</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>query<span class="op">.</span><span class="fu">ToQueryString</span><span class="op">());</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;результат:&quot;</span><span class="op">);</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>Book book <span class="kw">in</span> query<span class="op">)</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{book.Year}: {book.Title}&quot;</span><span class="op">);</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-27">
+<h2 id="путь-запроса-дерево-sql-выполнение-объекты">Путь запроса: дерево, SQL, выполнение, объекты</h2>
+<figure>
+<img src="assets/diagrams/4-l5/linq-translation.svg" alt="Путь LINQ-запроса: дерево выражений, перевод в SQL, выполнение и материализация" />
+<figcaption aria-hidden="true">Путь LINQ-запроса: дерево выражений, перевод в SQL, выполнение и материализация</figcaption>
+</figure>
+<p>Схема 3. От лямбды в C# до экземпляров <code>Book</code>.</p>
+</section>
+<section class="slide" id="slide-28">
+<h2 id="ошибка-непереводимое-выражение">Ошибка: непереводимое выражение</h2>
+<ul>
+<li>Собственный метод в <code>Where</code> даёт <code>InvalidOperationException</code></li>
+<li>Текст: <code>The LINQ expression could not be translated</code></li>
+<li><code>.AsEnumerable()</code> перед фильтром тащит всю таблицу</li>
+<li>Смотрите сгенерированный SQL</li>
+</ul>
+</section>
+<section class="slide" id="slide-29">
+<h2 id="трекер-хранит-снимок-и-состояние">Трекер хранит снимок и состояние</h2>
+<ul>
+<li>Карта идентичности: тип сущности и первичный ключ</li>
+<li>Состояния: <code>Unchanged</code>, <code>Added</code>, <code>Modified</code>, <code>Deleted</code>, <code>Detached</code></li>
+<li><code>DetectChanges</code> сравнивает снимок перед <code>SaveChanges</code></li>
+<li>Исходные значения нужны для <code>WHERE</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-30">
+<h2 id="правка-меняет-состояние-на-modified">Правка меняет состояние на <code>Modified</code></h2>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>Book book <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">).</span><span class="fu">First</span><span class="op">();</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после чтения: {context.Entry(book).State}&quot;</span><span class="op">);</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>book<span class="op">.</span><span class="fu">Title</span> <span class="op">=</span> <span class="st">&quot;Евгений Онегин (изд. 2)&quot;</span><span class="op">;</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после правки: {context.Entry(book).State}&quot;</span><span class="op">);</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>Book fromDb <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">AsNoTracking</span><span class="op">()</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">).</span><span class="fu">First</span><span class="op">();</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в базе до SaveChanges: {fromDb.Title}&quot;</span><span class="op">);</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-31">
+<h2 id="savechanges-превращает-состояния-в-команды"><code>SaveChanges</code> превращает состояния в команды</h2>
+<ul>
+<li><code>Added</code> в <code>INSERT</code>, <code>Modified</code> в <code>UPDATE</code>, <code>Deleted</code> в <code>DELETE</code></li>
+<li>Порядок команд учитывает зависимости</li>
+<li>Всё выполняется в одной транзакции</li>
+<li>После успеха состояния снова <code>Unchanged</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-32">
+<h2 id="asnotracking-отключает-трекер"><code>AsNoTracking</code> отключает трекер</h2>
+<ul>
+<li>Объекты приходят в состоянии <code>Detached</code></li>
+<li>Памяти тратится меньше</li>
+<li>Изменения по ним не сохранятся</li>
+<li>Для чтения без правок это правильный выбор</li>
+</ul>
+</section>
+<section class="slide" id="slide-33">
+<h2 id="ошибка-править-detached-объект">Ошибка: править <code>Detached</code>-объект</h2>
+<ul>
+<li><code>SaveChanges</code> ничего не сохранит</li>
+<li>Изменение молча останется в памяти</li>
+<li>Читайте с отслеживанием</li>
+<li>Или присоедините через <code>Attach</code> или <code>Update</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-34">
+<h2 id="связь-живёт-в-навигации-и-внешнем-ключе">Связь живёт в навигации и внешнем ключе</h2>
+<ul>
+<li>Виды: «один к одному», «один ко многим», «многие ко многим»</li>
+<li>Зависимая сторона несёт внешний ключ, главная — ссылки</li>
+<li>Промежуточную таблицу EF Core создаёт сам</li>
+</ul>
+</section>
+<section class="slide" id="slide-35">
+<h2 id="include-загружает-связь-явно"><code>Include</code> загружает связь явно</h2>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>Author author <span class="kw">in</span> context<span class="op">.</span><span class="fu">Authors</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Include</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Books</span><span class="op">)</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">))</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{author.Name}: {author.Books.Count} книг&quot;</span><span class="op">);</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-36">
+<h2 id="удаление-автора-уносит-его-книги">Удаление автора уносит его книги</h2>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>Author tolstoy <span class="op">=</span> context<span class="op">.</span><span class="fu">Authors</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Include</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Books</span><span class="op">)</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">First</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Name</span> <span class="op">==</span> <span class="st">&quot;Толстой&quot;</span><span class="op">);</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;у Толстого книг: {tolstoy.Books.Count}&quot;</span><span class="op">);</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">Authors</span><span class="op">.</span><span class="fu">Remove</span><span class="op">(</span>tolstoy<span class="op">);</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-37">
+<h2 id="ошибка-n1-запрос">Ошибка: N+1 запрос</h2>
+<ul>
+<li>Цикл по авторам без <code>Include</code> даёт отдельный SQL на итерацию</li>
+<li>С ленивой загрузкой то же самое, но незаметно</li>
+<li>Лечится явным <code>Include</code> или проекцией</li>
+<li>Смотрите число запросов в журнале</li>
+</ul>
+</section>
+<section class="slide" id="slide-38">
+<h2 id="запрос-к-базе-почти-всегда-ожидание">Запрос к базе почти всегда ожидание</h2>
+<ul>
+<li>Диск, сеть и блокировки</li>
+<li>Синхронный вызов держит поток занятым</li>
+<li><code>async/await</code> освобождает поток на время ввода-вывода</li>
+</ul>
+</section>
+<section class="slide" id="slide-39">
+<h2 id="у-каждого-метода-есть-асинхронный-двойник">У каждого метода есть асинхронный двойник</h2>
+<ul>
+<li><code>ToListAsync</code>, <code>FirstOrDefaultAsync</code>, <code>CountAsync</code></li>
+<li><code>SaveChangesAsync</code>, <code>FindAsync</code></li>
+<li>Принимают <code>CancellationToken</code></li>
+<li>SQL не меняется, меняется способ ожидания</li>
+</ul>
+</section>
+<section class="slide" id="slide-40">
+<h2 id="await-не-блокирует-поток"><code>await</code> не блокирует поток</h2>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>await <span class="kw">using</span> LibraryContext context <span class="op">=</span> Db<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>Db<span class="op">.</span><span class="fu">Seed</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> count <span class="op">=</span> await context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">CountAsync</span><span class="op">();</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;книг: {count}&quot;</span><span class="op">);</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>Book<span class="op">&gt;</span> old <span class="op">=</span> await context<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span> <span class="op">&lt;</span> <span class="dv">1850</span><span class="op">)</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">)</span></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">ToListAsync</span><span class="op">();</span></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> titles <span class="op">=</span> <span class="dt">string</span><span class="op">.</span><span class="fu">Join</span><span class="op">(</span><span class="st">&quot;, &quot;</span><span class="op">,</span> old<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">));</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;до 1850 года: {titles}&quot;</span><span class="op">);</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-41">
+<h2 id="ошибка-параллельные-запросы-на-одном-контексте">Ошибка: параллельные запросы на одном контексте</h2>
+<ul>
+<li><code>Task.WhenAll</code> на одном контексте бросает <code>InvalidOperationException</code></li>
+<li>Текст: <code>A second operation was started on this context instance</code></li>
+<li>Контекст не потокобезопасен</li>
+<li>Для параллелизма нужен отдельный контекст на задачу</li>
+</ul>
+</section>
+<section class="slide" id="slide-42">
+<h2 id="связь-с-результатами-освоения">Связь с результатами освоения</h2>
+<ul>
+<li>ПК 1.2: модуль доступа к данным на EF Core</li>
+<li>ОК 01: ORM или ADO.NET, <code>EnsureCreated</code> или миграции</li>
+<li>ОК 06: контролируемый путь записи и защита данных</li>
+<li>Демонстрационный проект: <code>course/chapter-04/assets/exec/4-l5/demo/</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-43">
+<h2 id="резюме-orm-контекст-и-запросы">Резюме: ORM, контекст и запросы</h2>
+<ul>
+<li>ORM переводит LINQ в SQL и материализует объекты</li>
+<li><code>DbContext</code> живёт одну операцию, <code>DbSet&lt;T&gt;</code> даёт <code>IQueryable</code></li>
+<li>Модель строится соглашениями и уточняется Fluent API</li>
+<li>Миграции ведут историю, <code>EnsureCreated</code> только для тестов</li>
+<li><code>IQueryable</code> выполняет запрос при перечислении</li>
+</ul>
+</section>
+<section class="slide" id="slide-44">
+<h2 id="резюме-изменения-связи-и-async">Резюме: изменения, связи и async</h2>
+<ul>
+<li>Трекер хранит снимок, <code>SaveChanges</code> пишет в транзакции</li>
+<li>Связи задаются навигацией и внешним ключом</li>
+<li><code>Include</code> загружает связь явно, иначе <code>null</code> или N+1</li>
+<li>Асинхронные методы освобождают поток</li>
+<li>Контекст остаётся не потокобезопасным</li>
+</ul>
+</section>
+<section class="slide" id="slide-45">
+<h2 id="вопросы-для-самопроверки">Вопросы для самопроверки</h2>
+<ol type="1">
+<li>Какие задачи ORM решает, кроме перевода в SQL?</li>
+<li>Чем <code>DbContext</code> отличается от <code>DbSet&lt;T&gt;</code>?</li>
+<li>Почему <code>EnsureCreated</code> нельзя смешивать с миграциями?</li>
+<li>Чем <code>IQueryable&lt;T&gt;</code> отличается от <code>IEnumerable&lt;T&gt;</code>?</li>
+<li>Что произойдёт с книгами при удалении автора?</li>
+<li>Почему один контекст нельзя использовать в двух задачах?</li>
+</ol>
+</section>
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

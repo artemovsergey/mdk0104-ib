@@ -1,4 +1,3 @@
-promt.md
 /tests/
 .venv/
 build/
@@ -8,9 +7,8 @@ __pycache__/
 *.egg-info/
 solutions/**/bin/
 solutions/**/obj/
-projects/**/bin/
-projects/**/obj/
 node_modules/
-/dist/
 presentations/*/dist/
-presentations/*/course.pdf
+presentations/built/*/index.html
+presentations/built/*/course.pdf
+docs/pipeline-run.json

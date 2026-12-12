@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Управление потоком выполнения</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-2.-управление-потоком-выполнения">Практическая работа 2. Управление потоком выполнения</h1>
+<p><strong>Тема:</strong> ветвления <code>if</code>/<code>else if</code>/<code>else</code> и тернарный оператор, оператор <code>switch</code> и <code>switch</code>-выражение, циклы <code>for</code>, <code>while</code>, <code>do-while</code>, <code>foreach</code>, <code>break</code>, <code>continue</code>, вложенные циклы.</p>
+<p><strong>Аудитория:</strong> студенты группы ИБ-243, специальность 09.02.07 «Информационные системы и программирование».</p>
+<p><strong>Время:</strong> 2 часа.</p>
+<p><strong>Пререквизиты:</strong> лекция 2 «Условные выражения, циклы и структуры данных».</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Собрать консольное приложение и проект тестов, которые разбирают журнал событий: выбирают вердикт по баллам, определяют уровень события, ищут первую ошибку, считают попытки и обходят сетку узлов.</p>
+<p>Работа формирует ПК 1.3 «Выполнять отладку программных модулей с использованием специализированных программных средств» и ОК 02 «Использовать современные средства поиска, анализа и интерпретации информации, и информационные технологии для выполнения задач профессиональной деятельности».</p>
+<p>В результате вы:</p>
+<ul>
+<li>напишете цепочку <code>if</code>/<code>else if</code>/<code>else</code> и научитесь ставить условия по порядку;</li>
+<li>сравните оператор <code>switch</code> и <code>switch</code>-выражение, увидите предупреждение CS8509 и поймёте, зачем нужна ветка <code>_</code>;</li>
+<li>пройдёте циклом <code>for</code> по индексам и поймаете ошибку на единицу;</li>
+<li>остановите <code>while</code> через <code>break</code> и научитесь отличать «не найдено» от индекса 0;</li>
+<li>убедитесь, что <code>do-while</code> выполняет тело хотя бы один раз;</li>
+<li>отфильтруете коллекцию через <code>foreach</code> и <code>continue</code>;</li>
+<li>соберёте вложенные циклы с <code>break</code> во внутреннем цикле.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>Решение <code>Practice02.slnx</code> из двух проектов: консольного <code>src/Practice02</code> и тестового <code>tests/Practice02.Tests</code>. В консольном проекте два файла: <code>Program.cs</code> и <code>FlowControl.cs</code>. В тестовом один: <code>FlowControlTests.cs</code>.</p>
+<pre class="text"><code>practice-02/
+├── Practice02.slnx
+├── src/Practice02/
+│   ├── Practice02.csproj
+│   ├── FlowControl.cs
+│   └── Program.cs
+└── tests/Practice02.Tests/
+    ├── Practice02.Tests.csproj
+    └── FlowControlTests.cs</code></pre>
+<p>К концу работы <code>dotnet test</code> показывает 17 зелёных тестов, а <code>dotnet run</code> печатает вердикты, уровни событий, счётчики журнала и разбор сетки узлов.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p>Цепочка <code>if</code>/<code>else if</code>/<code>else</code> выполняет первую ветку, условие которой истинно. Поэтому строгие условия ставят выше мягких: иначе <code>score &gt;= 60</code> перехватит все баллы больше 60 и до проверки <code>score &gt;= 90</code> дело не дойдёт.</p>
+<p>Оператор <code>switch</code> сравнивает одно значение с набором вариантов, а каждая ветка заканчивается <code>break</code>, <code>return</code> или <code>throw</code>. <code>switch</code>-выражение возвращает значение. Если в нём нет ветки <code>_</code>, компилятор предупреждает (CS8509), что покрыты не все значения, а неизвестное значение во время выполнения вызовет <code>SwitchExpressionException</code>.</p>
+<p>Цикл <code>for</code> удобен, когда число шагов известно и нужен индекс. <code>while</code> проверяет условие до тела, <code>do-while</code> — после, поэтому тело <code>do-while</code> выполняется хотя бы один раз. <code>foreach</code> перебирает коллекцию без индекса. <code>break</code> завершает ближайший цикл, <code>continue</code> пропускает остаток итерации. Во вложенных циклах <code>break</code> выходит только из внутреннего.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-создайте-решение-и-два-проекта">Шаг 1. Создайте решение и два проекта</h3>
+<p><strong>Зачем.</strong> Нужен каркас: консольный проект для демонстраций и тестовый проект, который видит его код через ссылку.</p>
+<p><strong>Выполните.</strong></p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> practice-02</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> practice-02</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice02</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-n</span> Practice02 <span class="at">-o</span> src/Practice02</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-n</span> Practice02.Tests <span class="at">-o</span> tests/Practice02.Tests</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice02.slnx add src/Practice02/Practice02.csproj</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice02.slnx add tests/Practice02.Tests/Practice02.Tests.csproj</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice02.Tests/Practice02.Tests.csproj <span class="dt">\</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    reference src/Practice02/Practice02.csproj</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice02.Tests/UnitTest1.cs</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Шаблоны сообщают о создании проектов, а последняя команда печатает итог сборки:</p>
+<pre class="text"><code>Build succeeded.
+    0 Warning(s)
+    0 Error(s)</code></pre>
+<p>Время сборки у вас будет другим.</p>
+<p><strong>Проверка.</strong> <code>dotnet build</code> завершился с кодом 0, в выводе есть <code>Build succeeded.</code> и <code>0 Error(s)</code>.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/1-p2/step-01-build.png" alt="Итог сборки Practice02.slnx" />
+<figcaption aria-hidden="true">Итог сборки Practice02.slnx</figcaption>
+</figure>
+<p><em>Рисунок 1. Запуск <code>dotnet build Practice02.slnx</code>: сборка прошла без предупреждений и ошибок.</em></p>
+<p><strong>Если пошло не так.</strong> Если команда <code>dotnet</code> не найдена, установите .NET SDK 10 и перезапустите терминал. Если шаблон создал <code>Practice02.sln</code> вместо <code>Practice02.slnx</code>, подставляйте это имя во все команды.</p>
+<h3 id="шаг-2.-выберите-вердикт-цепочкой-ifelse-ifelse">Шаг 2. Выберите вердикт цепочкой if/else if/else</h3>
+<p><strong>Зачем.</strong> Цепочка проверок встречается в каждой программе, которая принимает решение. На ней видно, почему порядок условий важнее их количества.</p>
+<p><strong>Выполните.</strong> Замените содержимое <code>src/Practice02/Program.cs</code>:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice02<span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Оценки&quot;</span><span class="op">);</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span><span class="dt">int</span> score <span class="kw">in</span> <span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="dv">95</span><span class="op">,</span> <span class="dv">80</span><span class="op">,</span> <span class="dv">61</span><span class="op">,</span> <span class="dv">12</span> <span class="op">})</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{score,3} -&gt; {FlowControl.Verdict(score)}&quot;</span><span class="op">);</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice02/FlowControl.cs</code>:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice02<span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> FlowControl</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">string</span> <span class="fu">Verdict</span><span class="op">(</span><span class="dt">int</span> score<span class="op">)</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>score <span class="op">&gt;=</span> <span class="dv">90</span><span class="op">)</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;отлично&quot;</span><span class="op">;</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> <span class="op">(</span>score <span class="op">&gt;=</span> <span class="dv">75</span><span class="op">)</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;хорошо&quot;</span><span class="op">;</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> <span class="op">(</span>score <span class="op">&gt;=</span> <span class="dv">60</span><span class="op">)</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;удовлетворительно&quot;</span><span class="op">;</span></span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="st">&quot;неудовлетворительно&quot;</span><span class="op">;</span></span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice02.Tests/FlowControlTests.cs</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice02<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FlowControlTests</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Theory<span class="op">]</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">100</span><span class="op">,</span> <span class="st">&quot;отлично&quot;</span><span class="op">)]</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">90</span><span class="op">,</span> <span class="st">&quot;отлично&quot;</span><span class="op">)]</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">89</span><span class="op">,</span> <span class="st">&quot;хорошо&quot;</span><span class="op">)]</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">75</span><span class="op">,</span> <span class="st">&quot;хорошо&quot;</span><span class="op">)]</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">74</span><span class="op">,</span> <span class="st">&quot;удовлетворительно&quot;</span><span class="op">)]</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">60</span><span class="op">,</span> <span class="st">&quot;удовлетворительно&quot;</span><span class="op">)]</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">59</span><span class="op">,</span> <span class="st">&quot;неудовлетворительно&quot;</span><span class="op">)]</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Verdict_VybiraetPervuyuPodhodyashchuyuVetku</span><span class="op">(</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> score<span class="op">,</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> expected<span class="op">)</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>expected<span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">Verdict</span><span class="op">(</span>score<span class="op">));</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Запустите программу и тесты:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice02</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Оценки
+ 95 -&gt; отлично
+ 80 -&gt; хорошо
+ 61 -&gt; удовлетворительно
+ 12 -&gt; неудовлетворительно</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 7</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Балл 90 попал в «отлично», а 89 — в «хорошо»: граница проверена тестом. Число 12 не подошло ни одному условию и получило последний вердикт.</p>
+<p><strong>Скриншот отсутствует:</strong> вывод вердиктов короткий и полностью приведён выше.</p>
+<p><strong>Если пошло не так.</strong> Если 89 получил «отлично», условие <code>score &gt;= 90</code> записано как <code>score &gt; 89</code> и перепутано с соседним. Если метод не находится, проверьте <code>using Practice02;</code> в начале <code>Program.cs</code>.</p>
+<h3 id="шаг-3.-сравните-switch-и-switch-выражение">Шаг 3. Сравните switch и switch-выражение</h3>
+<p><strong>Зачем.</strong> Когда одно значение сравнивается с набором вариантов, <code>switch</code> читается лучше цепочки <code>if</code>. <code>switch</code>-выражение делает то же самое, но возвращает результат, а ветка <code>_</code> закрывает неизвестные значения.</p>
+<p><strong>Выполните.</strong> Допишите в класс <code>FlowControl</code> оператор <code>switch</code>:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">string</span> <span class="fu">Severity</span><span class="op">(</span><span class="dt">string</span> level<span class="op">)</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">switch</span> <span class="op">(</span>level<span class="op">)</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>        <span class="kw">case</span> <span class="st">&quot;INFO&quot;</span><span class="op">:</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;информация&quot;</span><span class="op">;</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">case</span> <span class="st">&quot;WARN&quot;</span><span class="op">:</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;предупреждение&quot;</span><span class="op">;</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>        <span class="kw">case</span> <span class="st">&quot;ERROR&quot;</span><span class="op">:</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;ошибка&quot;</span><span class="op">;</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">default</span><span class="op">:</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;неизвестный уровень&quot;</span><span class="op">;</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Теперь добавьте <code>switch</code>-выражение, но сначала <strong>без</strong> ветки <code>_</code>:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">string</span> <span class="fu">SeverityExpression</span><span class="op">(</span><span class="dt">string</span> level<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    level <span class="kw">switch</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;INFO&quot;</span> <span class="op">=&gt;</span> <span class="st">&quot;информация&quot;</span><span class="op">,</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;WARN&quot;</span> <span class="op">=&gt;</span> <span class="st">&quot;предупреждение&quot;</span><span class="op">,</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;ERROR&quot;</span> <span class="op">=&gt;</span> <span class="st">&quot;ошибка&quot;</span><span class="op">,</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span></code></pre></div>
+<p>Соберите решение:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Сборка проходит, но появляется предупреждение:</p>
+<pre class="text"><code>1 Warning(s)
+0 Error(s)</code></pre>
+<p>Компилятор пишет <code>warning CS8509</code>: switch-выражение покрывает не все значения.</p>
+<p>Теперь добавьте перед закрывающей скобкой ветку <code>_</code>:</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>        _ <span class="op">=&gt;</span> <span class="st">&quot;неизвестный уровень&quot;</span><span class="op">,</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Уровни события&quot;</span><span class="op">);</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span><span class="dt">string</span> level <span class="kw">in</span> <span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="st">&quot;INFO&quot;</span><span class="op">,</span> <span class="st">&quot;WARN&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;DEBUG&quot;</span> <span class="op">})</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>        $<span class="st">&quot;{level,-5}: {FlowControl.Severity(level)}, &quot;</span> <span class="op">+</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>        $<span class="st">&quot;{FlowControl.SeverityExpression(level)}&quot;</span><span class="op">);</span></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в класс тестов:</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Theory<span class="op">]</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;INFO&quot;</span><span class="op">,</span> <span class="st">&quot;информация&quot;</span><span class="op">)]</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;WARN&quot;</span><span class="op">,</span> <span class="st">&quot;предупреждение&quot;</span><span class="op">)]</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;ошибка&quot;</span><span class="op">)]</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;DEBUG&quot;</span><span class="op">,</span> <span class="st">&quot;неизвестный уровень&quot;</span><span class="op">)]</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">Severity_OperatorIVyrazhenieSovpadayut</span><span class="op">(</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> level<span class="op">,</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> expected<span class="op">)</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>expected<span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">Severity</span><span class="op">(</span>level<span class="op">));</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>expected<span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">SeverityExpression</span><span class="op">(</span>level<span class="op">));</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb16"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice02</span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Уровни события
+INFO : информация, информация
+WARN : предупреждение, предупреждение
+ERROR: ошибка, ошибка
+DEBUG: неизвестный уровень, неизвестный уровень</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 11</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Для <code>DEBUG</code> обе реализации вернули одинаковый текст: ветка <code>_</code> поймала значение, которого нет среди явных вариантов.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/1-p2/step-03-cs8509.png" alt="Предупреждение CS8509" />
+<figcaption aria-hidden="true">Предупреждение CS8509</figcaption>
+</figure>
+<p><em>Рисунок 2. Сборка без ветки <code>_</code>: компилятор предупреждает CS8509 о неполном switch-выражении.</em></p>
+<p><strong>Если пошло не так.</strong> Если после добавления <code>_</code> предупреждение осталось, проверьте запятую после предыдущей ветки. Если <code>dotnet run</code> упал с <code>SwitchExpressionException</code>, значит, <code>_</code> ещё нет, а в списке есть <code>DEBUG</code>.</p>
+<h3 id="шаг-4.-пройдите-массив-циклом-for">Шаг 4. Пройдите массив циклом for</h3>
+<p><strong>Зачем.</strong> <code>for</code> даёт индекс и позволяет обращаться к соседним элементам. Здесь же видна цена ошибки на единицу.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>FlowControl</code>:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">CountLevel</span><span class="op">(</span>IReadOnlyList<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> levels<span class="op">,</span> <span class="dt">string</span> target<span class="op">)</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> count <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> levels<span class="op">.</span><span class="fu">Count</span><span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>levels<span class="op">[</span>i<span class="op">]</span> <span class="op">==</span> target<span class="op">)</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>            count<span class="op">++;</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> count<span class="op">;</span></span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span><span class="op">[]</span> levels <span class="op">=</span> <span class="op">{</span> <span class="st">&quot;INFO&quot;</span><span class="op">,</span> <span class="st">&quot;WARN&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;INFO&quot;</span> <span class="op">};</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;ERROR в журнале: {FlowControl.CountLevel(levels, &quot;</span>ERROR<span class="st">&quot;)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте тест:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">CountLevel_SchitaetVseSovpadeniya</span><span class="op">()</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span><span class="op">[]</span> levels <span class="op">=</span> <span class="op">{</span> <span class="st">&quot;INFO&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;WARN&quot;</span> <span class="op">};</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">2</span><span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">CountLevel</span><span class="op">(</span>levels<span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">));</span></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">0</span><span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">CountLevel</span><span class="op">(</span>levels<span class="op">,</span> <span class="st">&quot;FAIL&quot;</span><span class="op">));</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb21"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice02</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> В конце консольного вывода появится строка:</p>
+<pre class="text"><code>ERROR в журнале: 2</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 12</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> В массиве ровно два элемента <code>ERROR</code>, и счётчик равен 2. Для отсутствующего уровня возвращается 0.</p>
+<p><strong>Скриншот отсутствует:</strong> одна строка счётчика не показывает ничего, чего не видно в тексте.</p>
+<p><strong>Если пошло не так.</strong> Если при запуске появилось <code>IndexOutOfRangeException</code>, в условии цикла стоит <code>i &lt;= levels.Count</code>. Последний индекс равен <code>Count - 1</code>, поэтому правильно <code>i &lt; levels.Count</code>.</p>
+<h3 id="шаг-5.-остановите-while-на-первом-fail">Шаг 5. Остановите while на первом FAIL</h3>
+<p><strong>Зачем.</strong> Поиск должен прекратиться, как только элемент найден. <code>while</code> с <code>break</code> выражает это прямо, без перебора остатка.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>FlowControl</code>:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">FindFirstFailed</span><span class="op">(</span>IReadOnlyList<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> entries<span class="op">)</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> index <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> found <span class="op">=</span> <span class="op">-</span><span class="dv">1</span><span class="op">;</span></span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">while</span> <span class="op">(</span>index <span class="op">&lt;</span> entries<span class="op">.</span><span class="fu">Count</span><span class="op">)</span></span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>entries<span class="op">[</span>index<span class="op">].</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;FAIL&quot;</span><span class="op">,</span> StringComparison<span class="op">.</span><span class="fu">Ordinal</span><span class="op">))</span></span>
+<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>            found <span class="op">=</span> index<span class="op">;</span></span>
+<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a>            <span class="kw">break</span><span class="op">;</span></span>
+<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb23-12"><a href="#cb23-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-13"><a href="#cb23-13" aria-hidden="true" tabindex="-1"></a>        index<span class="op">++;</span></span>
+<span id="cb23-14"><a href="#cb23-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb23-15"><a href="#cb23-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-16"><a href="#cb23-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> found<span class="op">;</span></span>
+<span id="cb23-17"><a href="#cb23-17" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb24"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span><span class="op">[]</span> entries <span class="op">=</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;INFO старт&quot;</span><span class="op">,</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;WARN диск&quot;</span><span class="op">,</span></span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;ERROR сеть&quot;</span><span class="op">,</span></span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;FAIL вход&quot;</span><span class="op">,</span></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;INFO повтор&quot;</span><span class="op">,</span></span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;первый FAIL: индекс {FlowControl.FindFirstFailed(entries)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте тест:</p>
+<div class="sourceCode" id="cb25"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">FindFirstFailed_VozvrashchaetIndeksIliMinusOdin</span><span class="op">()</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>        <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>        FlowControl<span class="op">.</span><span class="fu">FindFirstFailed</span><span class="op">(</span><span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="st">&quot;INFO&quot;</span><span class="op">,</span> <span class="st">&quot;FAIL&quot;</span><span class="op">,</span> <span class="st">&quot;FAIL&quot;</span> <span class="op">}));</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">-</span><span class="dv">1</span><span class="op">,</span></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a>        FlowControl<span class="op">.</span><span class="fu">FindFirstFailed</span><span class="op">(</span><span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="st">&quot;INFO&quot;</span><span class="op">,</span> <span class="st">&quot;WARN&quot;</span> <span class="op">}));</span></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(-</span><span class="dv">1</span><span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">FindFirstFailed</span><span class="op">(</span>Array<span class="op">.</span><span class="fu">Empty</span><span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;()));</span></span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb26"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice02</span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> В консоли появится строка:</p>
+<pre class="text"><code>первый FAIL: индекс 3</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 13</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> В журнале <code>FAIL вход</code> стоит четвёртым, его индекс 3. Для журнала без <code>FAIL</code> и для пустого журнала возвращается -1.</p>
+<p><strong>Скриншот отсутствует:</strong> результат поиска — одно число, его проверяет тест.</p>
+<p><strong>Если пошло не так.</strong> Если для отсутствующего <code>FAIL</code> вернулся 0, значит, <code>found</code> инициализирован нулём: 0 — это допустимый индекс, поэтому «не найдено» обозначают -1. Если цикл не завершается, проверьте <code>index++</code>.</p>
+<h3 id="шаг-6.-посчитайте-попытки-циклом-do-while">Шаг 6. Посчитайте попытки циклом do-while</h3>
+<p><strong>Зачем.</strong> Попытка выполняется хотя бы один раз, даже если успех наступил сразу. Это ровно случай <code>do-while</code>: условие проверяется после тела.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>FlowControl</code>:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">RetryCount</span><span class="op">(</span><span class="dt">int</span> maxAttempts<span class="op">,</span> <span class="dt">int</span> successAt<span class="op">)</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> attempt <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">do</span></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>        attempt<span class="op">++;</span></span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">while</span> <span class="op">(</span>attempt <span class="op">&lt;</span> successAt <span class="op">&amp;&amp;</span> attempt <span class="op">&lt;</span> maxAttempts<span class="op">);</span></span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> attempt<span class="op">;</span></span>
+<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb29"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;попыток до успеха: {FlowControl.RetryCount(5, 3)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте тест:</p>
+<div class="sourceCode" id="cb30"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">RetryCount_VypolnyaetTeloHotyaByOdinRaz</span><span class="op">()</span></span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">RetryCount</span><span class="op">(</span><span class="dv">5</span><span class="op">,</span> <span class="dv">3</span><span class="op">));</span></span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">RetryCount</span><span class="op">(</span><span class="dv">5</span><span class="op">,</span> <span class="dv">0</span><span class="op">));</span></span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">RetryCount</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> <span class="dv">10</span><span class="op">));</span></span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb31"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice02</span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>попыток до успеха: 3</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 14</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> При <code>successAt = 0</code> всё равно вернулась 1: тело <code>do-while</code> выполнилось до первой проверки. При <code>maxAttempts = 3</code> счётчик не превысил предел.</p>
+<p><strong>Скриншот отсутствует:</strong> счётчик попыток проверяется тремя утверждениями теста.</p>
+<p><strong>Если пошло не так.</strong> Если <code>RetryCount(5, 0)</code> вернул 0, вы написали <code>while</code> вместо <code>do-while</code> и тело не выполнилось ни разу. Если забыта точка с запятой после <code>while (...)</code>, компилятор сообщит об ошибке.</p>
+<h3 id="шаг-7.-отфильтруйте-коллекцию-через-foreach-и-continue">Шаг 7. Отфильтруйте коллекцию через foreach и continue</h3>
+<p><strong>Зачем.</strong> <code>foreach</code> избавляет от индекса, а <code>continue</code> пропускает элементы, которые не нужно обрабатывать, не выходя из цикла.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>FlowControl</code>:</p>
+<div class="sourceCode" id="cb33"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> <span class="fu">OnlyErrors</span><span class="op">(</span>IReadOnlyList<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> entries<span class="op">)</span></span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>    List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> result <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">foreach</span> <span class="op">(</span><span class="dt">string</span> entry <span class="kw">in</span> entries<span class="op">)</span></span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span><span class="dt">string</span><span class="op">.</span><span class="fu">IsNullOrWhiteSpace</span><span class="op">(</span>entry<span class="op">))</span></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>            <span class="kw">continue</span><span class="op">;</span></span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(!</span>entry<span class="op">.</span><span class="fu">StartsWith</span><span class="op">(</span><span class="st">&quot;ERROR&quot;</span><span class="op">,</span> StringComparison<span class="op">.</span><span class="fu">Ordinal</span><span class="op">))</span></span>
+<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb33-13"><a href="#cb33-13" aria-hidden="true" tabindex="-1"></a>            <span class="kw">continue</span><span class="op">;</span></span>
+<span id="cb33-14"><a href="#cb33-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb33-15"><a href="#cb33-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-16"><a href="#cb33-16" aria-hidden="true" tabindex="-1"></a>        result<span class="op">.</span><span class="fu">Add</span><span class="op">(</span>entry<span class="op">);</span></span>
+<span id="cb33-17"><a href="#cb33-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb33-18"><a href="#cb33-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-19"><a href="#cb33-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> result<span class="op">;</span></span>
+<span id="cb33-20"><a href="#cb33-20" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb34"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;ERROR-записей: {FlowControl.OnlyErrors(entries).Count}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте тест:</p>
+<div class="sourceCode" id="cb35"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">OnlyErrors_PropyskaetPustyeIChuzhieStroki</span><span class="op">()</span></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span><span class="op">[]</span> entries <span class="op">=</span> <span class="op">{</span> <span class="st">&quot;ERROR сеть&quot;</span><span class="op">,</span> <span class="st">&quot;&quot;</span><span class="op">,</span> <span class="st">&quot;INFO старт&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR диск&quot;</span> <span class="op">};</span></span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>    List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> errors <span class="op">=</span> FlowControl<span class="op">.</span><span class="fu">OnlyErrors</span><span class="op">(</span>entries<span class="op">);</span></span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="st">&quot;ERROR сеть&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR диск&quot;</span> <span class="op">},</span> errors<span class="op">);</span></span>
+<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb36"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice02</span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>ERROR-записей: 1</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 15</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Пустая строка и строка <code>INFO старт</code> пропущены, а <code>ERROR сеть</code> попала в результат. В журнале из <code>Program.cs</code> ровно одна запись начинается с <code>ERROR</code>.</p>
+<p><strong>Скриншот отсутствует:</strong> фильтр проверяется тестом на четырёх строках.</p>
+<p><strong>Если пошло не так.</strong> Если пустая строка попала в результат, проверьте порядок: <code>continue</code> должен стоять до <code>result.Add</code>. Если метод не компилируется, добавьте <code>using System.Collections.Generic;</code> или оставьте <code>ImplicitUsings</code>.</p>
+<h3 id="шаг-8.-соберите-вложенные-циклы-и-прогоните-все-тесты">Шаг 8. Соберите вложенные циклы и прогоните все тесты</h3>
+<p><strong>Зачем.</strong> Сетка узлов требует двух циклов. Здесь видно, что <code>break</code> останавливает только внутренний цикл, а внешний продолжается.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>FlowControl</code> два метода:</p>
+<div class="sourceCode" id="cb38"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="op">(</span><span class="dt">int</span> Row<span class="op">,</span> <span class="dt">int</span> Column<span class="op">)</span> <span class="fu">FindHost</span><span class="op">(</span><span class="dt">string</span><span class="op">[,]</span> grid<span class="op">,</span> <span class="dt">string</span> target<span class="op">)</span></span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> row <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> row <span class="op">&lt;</span> grid<span class="op">.</span><span class="fu">GetLength</span><span class="op">(</span><span class="dv">0</span><span class="op">);</span> row<span class="op">++)</span></span>
+<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> column <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> column <span class="op">&lt;</span> grid<span class="op">.</span><span class="fu">GetLength</span><span class="op">(</span><span class="dv">1</span><span class="op">);</span> column<span class="op">++)</span></span>
+<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(</span>grid<span class="op">[</span>row<span class="op">,</span> column<span class="op">]</span> <span class="op">==</span> target<span class="op">)</span></span>
+<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb38-9"><a href="#cb38-9" aria-hidden="true" tabindex="-1"></a>                <span class="kw">return</span> <span class="op">(</span>row<span class="op">,</span> column<span class="op">);</span></span>
+<span id="cb38-10"><a href="#cb38-10" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb38-11"><a href="#cb38-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb38-12"><a href="#cb38-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb38-13"><a href="#cb38-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-14"><a href="#cb38-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> <span class="op">(-</span><span class="dv">1</span><span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">);</span></span>
+<span id="cb38-15"><a href="#cb38-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb39"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">CountRowsWithErrors</span><span class="op">(</span><span class="dt">string</span><span class="op">[,]</span> grid<span class="op">)</span></span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> rows <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> row <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> row <span class="op">&lt;</span> grid<span class="op">.</span><span class="fu">GetLength</span><span class="op">(</span><span class="dv">0</span><span class="op">);</span> row<span class="op">++)</span></span>
+<span id="cb39-5"><a href="#cb39-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb39-6"><a href="#cb39-6" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> hasError <span class="op">=</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb39-7"><a href="#cb39-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> column <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> column <span class="op">&lt;</span> grid<span class="op">.</span><span class="fu">GetLength</span><span class="op">(</span><span class="dv">1</span><span class="op">);</span> column<span class="op">++)</span></span>
+<span id="cb39-8"><a href="#cb39-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb39-9"><a href="#cb39-9" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(</span>grid<span class="op">[</span>row<span class="op">,</span> column<span class="op">]</span> <span class="op">==</span> <span class="st">&quot;ERROR&quot;</span><span class="op">)</span></span>
+<span id="cb39-10"><a href="#cb39-10" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb39-11"><a href="#cb39-11" aria-hidden="true" tabindex="-1"></a>                hasError <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb39-12"><a href="#cb39-12" aria-hidden="true" tabindex="-1"></a>                <span class="kw">break</span><span class="op">;</span></span>
+<span id="cb39-13"><a href="#cb39-13" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb39-14"><a href="#cb39-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb39-15"><a href="#cb39-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-16"><a href="#cb39-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>hasError<span class="op">)</span></span>
+<span id="cb39-17"><a href="#cb39-17" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb39-18"><a href="#cb39-18" aria-hidden="true" tabindex="-1"></a>            rows<span class="op">++;</span></span>
+<span id="cb39-19"><a href="#cb39-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb39-20"><a href="#cb39-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb39-21"><a href="#cb39-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-22"><a href="#cb39-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> rows<span class="op">;</span></span>
+<span id="cb39-23"><a href="#cb39-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb40"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span><span class="op">[,]</span> grid <span class="op">=</span></span>
+<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb40-3"><a href="#cb40-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span> <span class="st">&quot;web-01&quot;</span><span class="op">,</span> <span class="st">&quot;db-01&quot;</span> <span class="op">},</span></span>
+<span id="cb40-4"><a href="#cb40-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span> <span class="st">&quot;app-01&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span> <span class="op">},</span></span>
+<span id="cb40-5"><a href="#cb40-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;cache-01&quot;</span> <span class="op">},</span></span>
+<span id="cb40-6"><a href="#cb40-6" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb40-7"><a href="#cb40-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb40-8"><a href="#cb40-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb40-9"><a href="#cb40-9" aria-hidden="true" tabindex="-1"></a><span class="op">(</span><span class="dt">int</span> row<span class="op">,</span> <span class="dt">int</span> column<span class="op">)</span> <span class="op">=</span> FlowControl<span class="op">.</span><span class="fu">FindHost</span><span class="op">(</span>grid<span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">);</span></span>
+<span id="cb40-10"><a href="#cb40-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;первый ERROR: строка {row}, столбец {column}&quot;</span><span class="op">);</span></span>
+<span id="cb40-11"><a href="#cb40-11" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;строк с ошибкой: {FlowControl.CountRowsWithErrors(grid)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте два теста:</p>
+<div class="sourceCode" id="cb41"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">FindHost_VozvrashchaetStrokuIStolbets</span><span class="op">()</span></span>
+<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span><span class="op">[,]</span> grid <span class="op">=</span> <span class="op">{</span> <span class="op">{</span> <span class="st">&quot;web&quot;</span><span class="op">,</span> <span class="st">&quot;db&quot;</span> <span class="op">},</span> <span class="op">{</span> <span class="st">&quot;app&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span> <span class="op">}</span> <span class="op">};</span></span>
+<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">((</span><span class="dv">1</span><span class="op">,</span> <span class="dv">1</span><span class="op">),</span> FlowControl<span class="op">.</span><span class="fu">FindHost</span><span class="op">(</span>grid<span class="op">,</span> <span class="st">&quot;ERROR&quot;</span><span class="op">));</span></span>
+<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">((-</span><span class="dv">1</span><span class="op">,</span> <span class="op">-</span><span class="dv">1</span><span class="op">),</span> FlowControl<span class="op">.</span><span class="fu">FindHost</span><span class="op">(</span>grid<span class="op">,</span> <span class="st">&quot;cache&quot;</span><span class="op">));</span></span>
+<span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb42"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">CountRowsWithErrors_SchitaetStrokuOdinRaz</span><span class="op">()</span></span>
+<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span><span class="op">[,]</span> grid <span class="op">=</span></span>
+<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;ERROR&quot;</span> <span class="op">},</span></span>
+<span id="cb42-7"><a href="#cb42-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> <span class="st">&quot;web&quot;</span><span class="op">,</span> <span class="st">&quot;db&quot;</span> <span class="op">},</span></span>
+<span id="cb42-8"><a href="#cb42-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> <span class="st">&quot;ERROR&quot;</span><span class="op">,</span> <span class="st">&quot;db&quot;</span> <span class="op">},</span></span>
+<span id="cb42-9"><a href="#cb42-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb42-10"><a href="#cb42-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb42-11"><a href="#cb42-11" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">2</span><span class="op">,</span> FlowControl<span class="op">.</span><span class="fu">CountRowsWithErrors</span><span class="op">(</span>grid<span class="op">));</span></span>
+<span id="cb42-12"><a href="#cb42-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb43"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice02</span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice02.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> В конце консольного вывода появятся две строки:</p>
+<pre class="text"><code>первый ERROR: строка 1, столбец 1
+строк с ошибкой: 2</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 17</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Все 17 тестов зелёные. В первой строке сетки два <code>ERROR</code>, но счётчик строк увеличился на 1: <code>break</code> вышел из внутреннего цикла, а внешний перешёл к следующей строке.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/1-p2/step-08-test.png" alt="Отчёт dotnet test после шага 8" />
+<figcaption aria-hidden="true">Отчёт dotnet test после шага 8</figcaption>
+</figure>
+<p><em>Рисунок 3. Запуск <code>dotnet test Practice02.slnx</code> после шага 8: пройдены все 17 тестов.</em></p>
+<p><strong>Если пошло не так.</strong> Если <code>CountRowsWithErrors</code> вернул 3 вместо 2, <code>break</code> отсутствует и строка с двумя <code>ERROR</code> посчиталась дважды. Если <code>FindHost</code> вернул <code>(-1, -1)</code> для существующего узла, проверьте порядок индексов: сначала строка, потом столбец.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Общий контракт для всех бригад: сигнатуры методов в <code>FlowControl</code> не меняются, все 17 тестов остаются зелёными. Бригада получает свои балл, уровень, журнал и сетку. Номер строки таблицы совпадает с номером бригады.</p>
+<p>Данные записаны так: <code>балл, уровень, журнал, сетка</code>. Журнал — элементы через <code>/</code>, сетка — строки через <code>;</code>, ячейки строки через <code>/</code>. Приёмочный критерий проверяйте вызовами <code>Verdict(балл)</code>, <code>SeverityExpression(уровень)</code>, <code>FindFirstFailed(журнал)</code> и <code>CountRowsWithErrors(сетка)</code>.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Данные: балл, уровень, журнал, сетка</th>
+<th>Приёмочный критерий</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>95, INFO, INFO/FAIL, web/db;ERROR/app</td>
+<td>отлично, информация, FAIL = 1, строк с ошибкой 1</td>
+<td>Учебный журнал</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>83, WARN, INFO/WARN, web/db;app/cache</td>
+<td>хорошо, предупреждение, FAIL = -1, строк с ошибкой 0</td>
+<td>Журнал сервера</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>74, ERROR, FAIL/ERROR, ERROR/ERROR;db/web</td>
+<td>удовлетворительно, ошибка, FAIL = 0, строк с ошибкой 1</td>
+<td>Журнал базы</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>59, DEBUG, INFO/INFO, web/db;app/cache</td>
+<td>неудовлетворительно, неизвестный уровень, FAIL = -1, строк с ошибкой 0</td>
+<td>Журнал без ошибок</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>90, ERROR, ERROR/FAIL, ERROR/db;web/ERROR</td>
+<td>отлично, ошибка, FAIL = 1, строк с ошибкой 2</td>
+<td>Два узла упали</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>89, WARN, WARN/FAIL/FAIL, db/web;app/cache</td>
+<td>хорошо, предупреждение, FAIL = 1, строк с ошибкой 0</td>
+<td>Журнал предупреждений</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>75, INFO, FAIL, ERROR/db</td>
+<td>хорошо, информация, FAIL = 0, строк с ошибкой 1</td>
+<td>Один сбой</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>60, DEBUG, INFO/WARN/ERROR, web/ERROR;db/web</td>
+<td>удовлетворительно, неизвестный уровень, FAIL = -1, строк с ошибкой 1</td>
+<td>Неизвестный уровень</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>100, ERROR, FAIL/FAIL, ERROR/ERROR;web/db</td>
+<td>отлично, ошибка, FAIL = 0, строк с ошибкой 1</td>
+<td>Идеальный балл</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>12, WARN, INFO, ERROR/db;web/ERROR</td>
+<td>неудовлетворительно, предупреждение, FAIL = -1, строк с ошибкой 2</td>
+<td>Низкий балл</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>61, INFO, WARN/ERROR/FAIL, db/web;ERROR/ERROR</td>
+<td>удовлетворительно, информация, FAIL = 2, строк с ошибкой 1</td>
+<td>Сбой в конце</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>88, DEBUG, FAIL/INFO, web/db;app/cache</td>
+<td>хорошо, неизвестный уровень, FAIL = 0, строк с ошибкой 0</td>
+<td>Чистая сетка</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>45, ERROR, INFO/FAIL/ERROR, ERROR/web;db/ERROR</td>
+<td>неудовлетворительно, ошибка, FAIL = 1, строк с ошибкой 2</td>
+<td>Два сбоя</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>76, WARN, WARN/FAIL, web/ERROR;db/web</td>
+<td>хорошо, предупреждение, FAIL = 1, строк с ошибкой 1</td>
+<td>Один узел</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>59, INFO, FAIL/FAIL/FAIL, ERROR/db;db/ERROR;ERROR/web</td>
+<td>неудовлетворительно, информация, FAIL = 0, строк с ошибкой 3</td>
+<td>Три строки</td>
+</tr>
+</tbody>
+</table>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Сборка решения без ошибок и предупреждений</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Все 17 тестов зелёные</td>
+<td>20</td>
+</tr>
+<tr class="odd">
+<td><code>Verdict</code> верно выбирает ветку на границах 90, 75 и 60</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>Severity</code> и <code>SeverityExpression</code> совпадают, <code>_</code> покрывает неизвестный уровень</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td><code>CountLevel</code> обходит массив через <code>for</code> без выхода за границы</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>FindFirstFailed</code> останавливается на первом FAIL через <code>break</code> и возвращает -1, если FAIL нет</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td><code>RetryCount</code> на <code>do-while</code> выполняет тело хотя бы один раз и учитывает предел попыток</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>OnlyErrors</code> пропускает пустые и чужие строки через <code>continue</code></td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<td><code>FindHost</code> и <code>CountRowsWithErrors</code> корректно работают с вложенными циклами</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Контрольные вопросы отвечены, отчёт сдан</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Почему в цепочке <code>if</code>/<code>else if</code> условие <code>score &gt;= 60</code> ставят после <code>score &gt;= 90</code>?</li>
+<li>Что произойдёт со <code>switch</code>-выражением без ветки <code>_</code> при неизвестном значении?</li>
+<li>Чем <code>while</code> отличается от <code>do-while</code> и когда тело цикла не выполнится ни разу?</li>
+<li>Почему <code>for (int i = 0; i &lt;= levels.Count; i++)</code> падает на последнем шаге?</li>
+<li>Как <code>break</code> ведёт себя во вложенном цикле и как выйти из обоих циклов?</li>
+<li>Чем <code>continue</code> отличается от <code>break</code> в цикле <code>foreach</code>?</li>
+<li>Почему <code>FindFirstFailed</code> возвращает -1, а не 0, когда FAIL не найден?</li>
+</ol>
+<p><strong>Ответы.</strong></p>
+<ol type="1">
+<li>Цепочка выполняет первую истинную ветку. Если <code>score &gt;= 60</code> поставить раньше, то балл 95 получит «удовлетворительно» и до проверки <code>score &gt;= 90</code> дело не дойдёт. Условия ставят от строгого к мягкому.</li>
+<li>Компилятор предупредит (CS8509), что покрыты не все значения. Если значение не совпало ни с одной веткой, во время выполнения будет брошено <code>SwitchExpressionException</code>. Ветка <code>_</code> закрывает остаток и убирает и предупреждение, и исключение.</li>
+<li><code>while</code> проверяет условие до тела, поэтому при ложном условии тело не выполнится ни разу. <code>do-while</code> проверяет условие после тела, поэтому тело выполнится хотя бы один раз.</li>
+<li>У массива из <code>Count</code> элементов индексы идут от 0 до <code>Count - 1</code>. На шаге <code>i == Count</code> условие <code>i &lt;= Count</code> ещё истинно, и обращение <code>levels[i]</code> выходит за границы, давая <code>IndexOutOfRangeException</code>.</li>
+<li><code>break</code> завершает только внутренний цикл. Внешний переходит к следующей итерации. Чтобы выйти из обоих, заводят флаг, проверяют его во внешнем условии или возвращают результат из метода.</li>
+<li><code>continue</code> пропускает остаток текущей итерации и переходит к следующему элементу коллекции. <code>break</code> завершает цикл полностью, остальные элементы не перебираются.</li>
+<li>0 — допустимый индекс, поэтому ноль означал бы «FAIL найден в начале». Для «не найдено» нужен отдельный маркер, и -1 не пересекается с реальными индексами.</li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Решение лежит в папке <code>practice-02</code> и содержит <code>Practice02.slnx</code>, проект приложения и проект тестов.</li>
+<li>Коммитятся только исходники (<code>*.cs</code>, <code>*.csproj</code>, <code>*.slnx</code>). Папки <code>bin/</code> и <code>obj/</code> не коммитятся.</li>
+<li><code>dotnet test Practice02.slnx</code> проходит без ошибок.</li>
+<li>В коде нет закомментированных блоков и заглушек.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>Лекция 2 «Условные выражения, циклы и структуры данных»: <code>course/chapter-01/lecture-02.md</code>.</li>
+<li>Эталонное решение: <code>solutions/practice-02/</code>.</li>
+<li>Документация .NET: https://learn.microsoft.com/dotnet/.</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520"
+     viewBox="0 0 1000 520" role="img" aria-labelledby="title desc">
+  <title id="title">Цикл меню калькулятора</title>
+  <desc id="desc">Меню показывается снова после каждой операции: пункт 0
+    завершает программу, пункт 8 печатает историю, пункты 1-7 выполняют
+    операцию.</desc>
+
+  <rect width="1000" height="520" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="24" y="44" font-size="22" font-weight="700" fill="#0F2740">
+      Один цикл меню обслуживает все операции
+    </text>
+
+    <defs>
+      <marker id="arrow-menu" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#14B8A6"/>
+      </marker>
+    </defs>
+
+    <rect x="300" y="76" width="400" height="56" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="500" y="111" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Показать меню</text>
+
+    <rect x="300" y="180" width="400" height="56" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="500" y="215" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">
+      Прочитать пункт через int.TryParse
+    </text>
+
+    <rect x="300" y="284" width="400" height="56" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="500" y="319" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">switch (пункт)</text>
+
+    <rect x="70" y="404" width="200" height="56" rx="10"
+          fill="#64748B" fill-opacity="0.15" stroke="#64748B"
+          stroke-width="2"/>
+    <text x="170" y="439" font-size="17" font-weight="700"
+          text-anchor="middle" fill="#0F2740">0: break, выход</text>
+
+    <rect x="360" y="404" width="180" height="56" rx="10"
+          fill="#F59E0B" fill-opacity="0.18" stroke="#F59E0B"
+          stroke-width="2"/>
+    <text x="450" y="439" font-size="17" font-weight="700"
+          text-anchor="middle" fill="#0F2740">8: история</text>
+
+    <rect x="620" y="404" width="220" height="56" rx="10"
+          fill="#14B8A6" fill-opacity="0.18" stroke="#14B8A6"
+          stroke-width="2"/>
+    <text x="730" y="439" font-size="17" font-weight="700"
+          text-anchor="middle" fill="#0F2740">1-7: операция</text>
+
+    <path d="M 500 132 L 500 180" fill="none" stroke="#14B8A6"
+          stroke-width="2" marker-end="url(#arrow-menu)"/>
+    <path d="M 500 236 L 500 284" fill="none" stroke="#14B8A6"
+          stroke-width="2" marker-end="url(#arrow-menu)"/>
+
+    <path d="M 300 312 C 220 330 170 360 170 404" fill="none"
+          stroke="#14B8A6" stroke-width="2"
+          marker-end="url(#arrow-menu)"/>
+    <path d="M 450 340 L 450 404" fill="none" stroke="#14B8A6"
+          stroke-width="2" marker-end="url(#arrow-menu)"/>
+    <path d="M 700 312 C 780 330 730 360 730 404" fill="none"
+          stroke="#14B8A6" stroke-width="2"
+          marker-end="url(#arrow-menu)"/>
+
+    <path d="M 840 432 C 920 432 920 104 700 104" fill="none"
+          stroke="#14B8A6" stroke-width="2" stroke-dasharray="6 5"
+          marker-end="url(#arrow-menu)"/>
+    <text x="880" y="270" font-size="15" text-anchor="middle"
+          fill="#475569" transform="rotate(90 880 270)">
+      и снова меню
+    </text>
+  </g>
+</svg>

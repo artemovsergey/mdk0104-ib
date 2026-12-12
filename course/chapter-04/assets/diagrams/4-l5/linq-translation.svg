@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460"
+     viewBox="0 0 1000 460" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Путь LINQ-запроса до объектов</title>
+  <desc id="desc">LINQ-код строится в дерево выражений IQueryable,
+    провайдер EF Core переводит его в SQL, база возвращает строки,
+    а EF Core материализует из них объекты.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0F2740"/>
+    </marker>
+  </defs>
+
+  <rect width="1000" height="460" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="24" y="42" font-size="22" font-weight="700" fill="#0F2740">
+      Один LINQ-запрос проходит пять шагов
+    </text>
+
+    <rect x="30" y="110" width="168" height="150" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="114" y="140" font-size="15" font-weight="700"
+          text-anchor="middle" fill="#0F2740">LINQ-код</text>
+    <text x="44" y="170" font-size="12" fill="#64748B">Where, OrderBy,</text>
+    <text x="44" y="190" font-size="12" fill="#64748B">Select, Include</text>
+    <text x="44" y="222" font-size="12" fill="#14B8A6">ничего не выполняется</text>
+
+    <rect x="228" y="110" width="168" height="150" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="312" y="140" font-size="15" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Дерево выражений</text>
+    <text x="242" y="170" font-size="12" fill="#64748B">IQueryable хранит</text>
+    <text x="242" y="190" font-size="12" fill="#64748B">не результат,</text>
+    <text x="242" y="210" font-size="12" fill="#64748B">а описание запроса</text>
+
+    <rect x="426" y="110" width="168" height="150" rx="10"
+          fill="#14B8A6" fill-opacity="0.14" stroke="#14B8A6"
+          stroke-width="2"/>
+    <text x="510" y="140" font-size="15" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Провайдер</text>
+    <text x="440" y="170" font-size="12" fill="#64748B">EF Core переводит</text>
+    <text x="440" y="190" font-size="12" fill="#64748B">дерево в SQL</text>
+    <text x="440" y="222" font-size="12" fill="#0F2740">ToQueryString()</text>
+
+    <rect x="624" y="110" width="168" height="150" rx="10"
+          fill="#0F2740"/>
+    <text x="708" y="140" font-size="15" font-weight="700"
+          text-anchor="middle" fill="#F8FAFC">SQL</text>
+    <text x="638" y="170" font-size="12" fill="#14B8A6"
+          font-family="JetBrains Mono, Consolas, monospace">SELECT ...</text>
+    <text x="638" y="190" font-size="12" fill="#14B8A6"
+          font-family="JetBrains Mono, Consolas, monospace">FROM Books</text>
+    <text x="638" y="210" font-size="12" fill="#14B8A6"
+          font-family="JetBrains Mono, Consolas, monospace">WHERE ...</text>
+
+    <rect x="822" y="110" width="148" height="150" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="896" y="140" font-size="15" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Объекты</text>
+    <text x="836" y="170" font-size="12" fill="#64748B">строки базы</text>
+    <text x="836" y="190" font-size="12" fill="#64748B">становятся</text>
+    <text x="836" y="210" font-size="12" fill="#64748B">экземплярами Book</text>
+
+    <line x1="198" y1="185" x2="226" y2="185" stroke="#0F2740"
+          stroke-width="2" marker-end="url(#arrow)"/>
+    <line x1="396" y1="185" x2="424" y2="185" stroke="#0F2740"
+          stroke-width="2" marker-end="url(#arrow)"/>
+    <line x1="594" y1="185" x2="622" y2="185" stroke="#0F2740"
+          stroke-width="2" marker-end="url(#arrow)"/>
+    <line x1="792" y1="185" x2="820" y2="185" stroke="#0F2740"
+          stroke-width="2" marker-end="url(#arrow)"/>
+
+    <rect x="130" y="320" width="740" height="80" rx="12"
+          fill="#F59E0B" fill-opacity="0.12" stroke="#F59E0B"
+          stroke-width="2"/>
+    <text x="150" y="350" font-size="15" font-weight="700" fill="#0F2740">
+      Где ломается перевод
+    </text>
+    <text x="150" y="378" font-size="13" fill="#0F2740">
+      Если EF Core не знает, как перевести метод, будет исключение или
+      вычисление в памяти после загрузки строк.
+    </text>
+  </g>
+</svg>

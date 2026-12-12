@@ -12,6 +12,14 @@ course:
   teacher: "Артёмов Сергей Владимирович"
   repo_slug: "mdk0104-ib243"
 
+# Граница документа: один МДК и один семестр. Весь МДК 01.04 (36 ч)
+# проходится в 5 семестре, поэтому semester_total совпадает с mdk_total.
+scope:
+  mdk: "МДК 01.04"
+  semester: 5
+  mdk_total: 36
+  semester_total: 36
+
 header:
   institution: "ГБПОУ СКС"
   approved_by: "Заместитель директора по учебно-воспитательной работе Е.В. Саклакова"
@@ -19,7 +27,7 @@ header:
   protocol: "№ 1 от 31.08.2026"
   methodist: "Л.П. Антюфеева"
   chairman: "С.П. Лукьянова"
-  basis: "ФГОС СПО 09.02.07 (приказ Минобрнауки России № 1547, ред. приказа Минпросвещения России № 747); РП ПМ.01, МДК 01.04"
+  basis: "ФГОС СПО 09.02.07 (приказ Минобрнауки России № 1547, ред. приказа Минпросвещения России № 747); приказ Минпросвещения России № 796; РП МДК 01.04"
 
 hours:
   total: 36
@@ -34,7 +42,7 @@ hours:
 
 sections:
   - number: 1
-    title: "Основы .NET и C#"
+    title: "Основы C# и .NET"
     hours: 10
     lessons:
       - number: 1
@@ -43,53 +51,53 @@ sections:
         hours: 2
         kind: lecture
         visual: "ПЭВМ, проектор, презентация, Visual Studio"
+        source: "ИР 1"
         homework: "ОЛ 1; ИР 1 — повторить систему типов C#."
-        outcomes: ["ПК 1.2", "ОК 2"]
+        outcomes: ["ПК 1.2", "ОК 01"]
         file: "course/chapter-01/lecture-01.md"
-        presentation: "course/chapter-01/presentation-01.md"
       - number: 2
         id: "1-p1"
         title: "Работа с типами данных и преобразованиями"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 2 — повторить явные и неявные преобразования."
-        outcomes: ["ПК 1.2", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 2"
+        homework: "ОЛ 1 — довести программу до рабочего состояния."
+        outcomes: ["ПК 1.2", "ОК 02"]
         file: "course/chapter-01/practice-01.md"
-        presentation: "course/chapter-01/presentation-02.md"
       - number: 3
         id: "1-l2"
         title: "Условные выражения, циклы и структуры данных"
         hours: 2
         kind: lecture
-        visual: "ПЭВМ, проектор, презентация, Visual Studio"
-        homework: "ОЛ 1; ИР 3 — повторить ветвление и циклы."
-        outcomes: ["ПК 1.2", "ОК 2"]
+        visual: "ПЭВМ, проектор, презентация"
+        source: "ИР 3"
+        homework: "ОЛ 1; ИР 2 — разобрать операторы ветвления и циклов."
+        outcomes: ["ПК 1.2", "ОК 01"]
         file: "course/chapter-01/lecture-02.md"
-        presentation: "course/chapter-01/presentation-03.md"
       - number: 4
         id: "1-p2"
         title: "Управление потоком выполнения"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 4 — закрепить работу с массивами и коллекциями."
-        outcomes: ["ПК 1.2", "ОК 1"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 4"
+        homework: "ОЛ 1 — оформить отчёт по практической работе."
+        outcomes: ["ПК 1.3", "ОК 02"]
         file: "course/chapter-01/practice-02.md"
-        presentation: "course/chapter-01/presentation-04.md"
       - number: 5
         id: "1-s1"
         title: "Консольный калькулятор"
         hours: 2
         kind: selfstudy
-        visual: "ПЭВМ, Visual Studio, .NET SDK"
-        homework: "ОЛ 1; ИР 5 — оформить консольный калькулятор."
-        outcomes: ["ПК 1.2", "ПК 1.3", "ОК 1"]
+        visual: "ПЭВМ, Visual Studio, задание на самостоятельную работу"
+        source: "ИР 5"
+        homework: "Сдать программу и краткий отчёт."
+        outcomes: ["ПК 1.2", "ОК 03", "ОК 08"]
         file: "course/chapter-01/selfwork-01.md"
-        presentation: "course/chapter-01/presentation-05.md"
 
   - number: 2
-    title: "Объектно-ориентированное программирование (ООП)"
+    title: "Объектно-ориентированное программирование"
     hours: 8
     lessons:
       - number: 6
@@ -97,41 +105,41 @@ sections:
         title: "Объектно-ориентированное программирование"
         hours: 2
         kind: lecture
-        visual: "ПЭВМ, проектор, презентация, Visual Studio"
-        homework: "ОЛ 1; ИР 6 — повторить принципы ООП."
-        outcomes: ["ПК 1.2", "ОК 1"]
+        visual: "ПЭВМ, проектор, презентация"
+        source: "ИР 6"
+        homework: "ОЛ 1; ИР 3 — повторить принципы ООП."
+        outcomes: ["ПК 1.2", "ОК 01"]
         file: "course/chapter-02/lecture-03.md"
-        presentation: "course/chapter-02/presentation-06.md"
       - number: 7
         id: "2-p3"
         title: "Создание классов и объектов"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 7 — повторить синтаксис классов и конструкторов."
-        outcomes: ["ПК 1.2", "ОК 1"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 7"
+        homework: "ОЛ 1 — дополнить класс свойствами и проверками."
+        outcomes: ["ПК 1.2", "ОК 04"]
         file: "course/chapter-02/practice-03.md"
-        presentation: "course/chapter-02/presentation-07.md"
       - number: 8
         id: "2-p4"
         title: "Реализация наследования и виртуальных методов"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 8 — повторить наследование и полиморфизм."
-        outcomes: ["ПК 1.2", "ОК 1"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 8"
+        homework: "ОЛ 1 — подготовить иерархию классов к защите."
+        outcomes: ["ПК 1.2", "ОК 05"]
         file: "course/chapter-02/practice-04.md"
-        presentation: "course/chapter-02/presentation-08.md"
       - number: 9
         id: "2-p5"
         title: "Создание интерфейсов и абстрактных классов"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 9 — сравнить интерфейсы и абстрактные классы."
-        outcomes: ["ПК 1.2", "ОК 1"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 9"
+        homework: "ОЛ 1 — оформить отчёт по практической работе."
+        outcomes: ["ПК 1.3", "ОК 09"]
         file: "course/chapter-02/practice-05.md"
-        presentation: "course/chapter-02/presentation-09.md"
 
   - number: 3
     title: "Многопоточность и асинхронность"
@@ -142,41 +150,41 @@ sections:
         title: "Основы многопоточности и асинхронности"
         hours: 2
         kind: lecture
-        visual: "ПЭВМ, проектор, презентация, Visual Studio"
-        homework: "ОЛ 1; ИР 10 — повторить потоки и async/await."
-        outcomes: ["ПК 1.2", "ПК 1.3", "ОК 2"]
+        visual: "ПЭВМ, проектор, презентация"
+        source: "ИР 10, ИР 11"
+        homework: "ОЛ 3; ИР 4 — разобрать состояния потока."
+        outcomes: ["ПК 1.3", "ОК 01"]
         file: "course/chapter-03/lecture-04.md"
-        presentation: "course/chapter-03/presentation-10.md"
       - number: 11
         id: "3-p6"
         title: "Создание и управление потоками"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 10 — закрепить запуск и ожидание потоков."
-        outcomes: ["ПК 1.2", "ПК 1.3", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 11"
+        homework: "ОЛ 3 — измерить время работы потоков."
+        outcomes: ["ПК 1.3", "ОК 07"]
         file: "course/chapter-03/practice-06.md"
-        presentation: "course/chapter-03/presentation-11.md"
       - number: 12
         id: "3-p7"
         title: "Синхронизация потоков (lock, Monitor, Mutex)"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 11 — повторить примитивы синхронизации."
-        outcomes: ["ПК 1.2", "ПК 1.3", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 12"
+        homework: "ОЛ 3 — объяснить выбранный примитив синхронизации."
+        outcomes: ["ПК 1.3", "ОК 02"]
         file: "course/chapter-03/practice-07.md"
-        presentation: "course/chapter-03/presentation-12.md"
       - number: 13
         id: "3-p8"
         title: "Использование Task и async/await"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 12 — закрепить Task и async/await."
-        outcomes: ["ПК 1.2", "ПК 1.3", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 13"
+        homework: "ОЛ 3; ИР 4 — оформить отчёт по практической работе."
+        outcomes: ["ПК 1.3", "ОК 05"]
         file: "course/chapter-03/practice-08.md"
-        presentation: "course/chapter-03/presentation-13.md"
 
   - number: 4
     title: "Работа с базами данных. Entity Framework Core"
@@ -188,47 +196,47 @@ sections:
         hours: 2
         kind: lecture
         visual: "ПЭВМ, проектор, презентация, Visual Studio"
-        homework: "ОЛ 1; ИР 13 — повторить назначение ORM и EF Core."
-        outcomes: ["ПК 1.2", "ОК 2"]
+        source: "ИР 14"
+        homework: "ОЛ 2; ИР 5 — повторить понятия модели и миграции."
+        outcomes: ["ПК 1.2", "ОК 01", "ОК 06"]
         file: "course/chapter-04/lecture-05.md"
-        presentation: "course/chapter-04/presentation-14.md"
       - number: 15
         id: "4-p9"
         title: "Подходы Code First и Database First"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, СУБД, методические указания"
-        homework: "ОЛ 1; ИР 14 — сравнить Code First и Database First."
-        outcomes: ["ПК 1.2", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 15"
+        homework: "ОЛ 2 — развернуть базу из миграций."
+        outcomes: ["ПК 1.2", "ОК 02"]
         file: "course/chapter-04/practice-09.md"
-        presentation: "course/chapter-04/presentation-15.md"
       - number: 16
         id: "4-p10"
         title: "Конфигурирование базы данных"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, СУБД, методические указания"
-        homework: "ОЛ 1; ИР 15 — повторить настройку контекста и миграции."
-        outcomes: ["ПК 1.2", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 16"
+        homework: "ОЛ 2 — настроить строку подключения и логирование."
+        outcomes: ["ПК 1.2", "ОК 09"]
         file: "course/chapter-04/practice-10.md"
-        presentation: "course/chapter-04/presentation-16.md"
       - number: 17
         id: "4-p11"
         title: "Разработка REST API"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, методические указания"
-        homework: "ОЛ 1; ИР 16 — повторить принципы REST и контроллеры."
-        outcomes: ["ПК 1.2", "ПК 1.3", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, браузер, комплект вариантов"
+        source: "ИР 17"
+        homework: "ОЛ 2; ИР 6 — проверить методы API в браузере."
+        outcomes: ["ПК 1.2", "ОК 04"]
         file: "course/chapter-04/practice-11.md"
-        presentation: "course/chapter-04/presentation-17.md"
       - number: 18
         id: "4-p12"
         title: "Сортировка, фильтрация, поиск, пагинация"
         hours: 2
         kind: practice
-        visual: "ПЭВМ, Visual Studio, .NET SDK, СУБД, методические указания"
-        homework: "ОЛ 1; ИР 17 — закрепить сортировку, фильтрацию и пагинацию."
-        outcomes: ["ПК 1.2", "ПК 1.5", "ОК 2"]
+        visual: "ПЭВМ, Visual Studio, комплект вариантов"
+        source: "ИР 18"
+        homework: "ОЛ 2 — оформить отчёт по практической работе."
+        outcomes: ["ПК 1.3", "ОК 03"]
         file: "course/chapter-04/practice-12.md"
-        presentation: "course/chapter-04/presentation-18.md"

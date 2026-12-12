@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460"
+     viewBox="0 0 1000 460" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Процесс и его потоки</title>
+  <desc id="desc">Потоки внутри процесса делят общую память: кучу, статические
+    поля, открытые файлы. У каждого потока свой стек и свой счётчик команд.</desc>
+
+  <rect width="1000" height="460" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="24" y="42" font-size="22" font-weight="700" fill="#0F2740">
+      Потоки живут внутри процесса
+    </text>
+
+    <rect x="30" y="70" width="940" height="300" rx="14"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="50" y="100" font-size="17" font-weight="700" fill="#0F2740">
+      Процесс (своя память и ресурсы)
+    </text>
+
+    <rect x="60" y="118" width="880" height="86" rx="10"
+          fill="#14B8A6" fill-opacity="0.12" stroke="#14B8A6"
+          stroke-width="2"/>
+    <text x="80" y="148" font-size="16" font-weight="700" fill="#0F2740">
+      Общая память для всех потоков
+    </text>
+    <text x="80" y="176" font-size="14" fill="#0F2740">
+      управляемая куча, статические поля, открытые файлы и сокеты
+    </text>
+
+    <rect x="60" y="234" width="420" height="112" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="80" y="262" font-size="16" font-weight="700" fill="#0F2740">
+      Поток 1
+    </text>
+    <text x="80" y="290" font-size="14" fill="#0F2740">свой стек вызовов</text>
+    <text x="80" y="314" font-size="14" fill="#0F2740">свой счётчик команд</text>
+
+    <rect x="520" y="234" width="420" height="112" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="540" y="262" font-size="16" font-weight="700" fill="#0F2740">
+      Поток 2
+    </text>
+    <text x="540" y="290" font-size="14" fill="#0F2740">свой стек вызовов</text>
+    <text x="540" y="314" font-size="14" fill="#0F2740">свой счётчик команд</text>
+
+    <line x1="270" y1="234" x2="270" y2="204" stroke="#14B8A6"
+          stroke-width="2"/>
+    <polygon points="270,194 264,206 276,206" fill="#14B8A6"/>
+    <line x1="730" y1="234" x2="730" y2="204" stroke="#14B8A6"
+          stroke-width="2"/>
+    <polygon points="730,194 724,206 736,206" fill="#14B8A6"/>
+
+    <text x="24" y="426" font-size="15" fill="#64748B">
+      Потоки делят память процесса, но выполняются независимо: у каждого
+      свой стек и счётчик команд.
+    </text>
+  </g>
+</svg>

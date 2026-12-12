@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entity Framework Core. ORM для C#</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="entity-framework-core.-orm-для-c">Entity Framework Core. ORM для C</h1>
+<p><strong>Цель лекции:</strong> после занятия вы сможете объяснить, зачем приложению ORM, описать модель данных классами и <code>DbContext</code>, прочитать и изменить записи через LINQ и <code>SaveChanges</code>, настроить связи сущностей и переписать запросы на асинхронные методы.</p>
+<p><strong>Аудитория:</strong> 3 курс, группа ИБ-243. Пройдены глава 1 (основы C#, типы, коллекции), глава 2 (ООП: классы, интерфейсы, композиция) и глава 3 (потоки, <code>Task</code>, <code>async/await</code>). EF Core опирается на все три: сущности — обычные классы, контекст использует наследование и интерфейсы, а <code>ToListAsync</code> работает по тем же правилам, что <code>await</code> в асинхронном коде.</p>
+<h2 id="план-лекции">План лекции</h2>
+<ol type="1">
+<li>Зачем нужен ORM</li>
+<li>DbContext и DbSet</li>
+<li>Модель и соглашения</li>
+<li>Code First и миграции</li>
+<li>LINQ-запросы и их трансляция в SQL</li>
+<li>Отслеживание изменений и SaveChanges</li>
+<li>Связи сущностей</li>
+<li>Асинхронные методы</li>
+</ol>
+<h2 id="зачем-нужен-orm">1. Зачем нужен ORM</h2>
+<p>Представьте, что приложение ведёт каталог библиотеки. В коде книга выглядит естественно: класс <code>Book</code> с названием, годом и автором. В базе те же сведения лежат иначе: таблица <code>Books</code>, строка на книгу, столбец на свойство, отдельная таблица <code>Authors</code> и числовая ссылка между ними. Пока сущность одна, а запросов пять, можно вручную писать SQL и собирать объекты из строк результата. Когда сущностей двадцать, а запросов двести, этот однообразный слой начинает занимать больше места, чем сама логика.</p>
+<p>ORM (object-relational mapping, объектно-реляционное отображение) — это слой библиотеки, который сопоставляет классы таблицам, объекты строкам, свойства столбцам и переводит запросы на языке приложения в SQL. Entity Framework Core (EF Core) — ORM для .NET от Microsoft. Хорошая аналогия — переводчик на переговорах: вы говорите на C#, база понимает только SQL, а переводчик передаёт смысл в обе стороны и по дороге не даёт вам случайно сказать лишнего.</p>
+<p>Под капотом ORM не отменяет ни базу, ни SQL. <code>DbContext</code> открывает соединение, провайдер базы (<code>Microsoft.EntityFrameworkCore.Sqlite</code>, SQL Server, PostgreSQL) строит команды, ADO.NET отправляет их, а EF Core превращает прочитанные строки в экземпляры классов. Провайдер (provider) здесь — это пакет, который знает диалект SQL своей СУБД. Кроме перевода, EF Core решает ещё три задачи: материализует объекты из строк (materialization), передаёт значения параметрами и помнит, какие объекты вы изменили. Именно поэтому ORM полезен, но и опасен: за удобным фасадом остаются запросы, которые стоит понимать.</p>
+<p>Начнём с того, как это выглядело бы без ORM. Код ниже создаёт таблицу, вставляет три книги и печатает их через <code>SqliteDataReader</code>.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> <span class="op">(</span>SqliteCommand insert <span class="op">=</span> connection<span class="op">.</span><span class="fu">CreateCommand</span><span class="op">())</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    insert<span class="op">.</span><span class="fu">CommandText</span> <span class="op">=</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;INSERT INTO Books (Title) VALUES&quot;</span> <span class="op">+</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot; (&#39;Евгений Онегин&#39;), (&#39;Война и мир&#39;),&quot;</span> <span class="op">+</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot; (&#39;Анна Каренина&#39;)&quot;</span><span class="op">;</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    insert<span class="op">.</span><span class="fu">ExecuteNonQuery</span><span class="op">();</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Теперь тот же результат через EF Core:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LibraryContext context <span class="op">=</span> Db<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>Db<span class="op">.</span><span class="fu">Seed</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>Book book <span class="kw">in</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Id</span><span class="op">))</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{book.Id}: {book.Title}&quot;</span><span class="op">);</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- orm
+SQL вручную:
+1: Евгений Онегин
+2: Война и мир
+3: Анна Каренина
+EF Core:
+1: Евгений Онегин
+2: Война и мир
+3: Анна Каренина</code></pre>
+<p>Обе части печатают одно и то же, но во второй нет ни одного SQL-текста, ни <code>SqliteDataReader</code>, ни ручного создания объектов. Вы описали, что хотите получить (<code>context.Books</code> с сортировкой по <code>Id</code>), а EF Core построил <code>SELECT</code>, выполнил его и отдал готовую последовательность <code>Book</code>. Первая часть тоже полезна: она показывает, что ORM в итоге делает примерно то же самое, только за вас. Классы <code>Book</code> и <code>Author</code> при этом остаются обычными классами из главы 2: от них можно наследовать, у них есть свойства разных типов, а коллекции книг у автора подчиняются тем же правилам, что <code>List&lt;T&gt;</code> в главе 1.</p>
+<p>На схеме видно, какую роль играет прослойка: слева объекты и LINQ, справа таблицы и SQL, а EF Core переводит запросы в одну сторону и материализует объекты в другую.</p>
+<figure>
+<img src="assets/diagrams/4-l5/orm-role.svg" alt="ORM переводит LINQ в SQL, а строки результата превращает в объекты" />
+<figcaption aria-hidden="true">ORM переводит LINQ в SQL, а строки результата превращает в объекты</figcaption>
+</figure>
+<p><strong>Типичная ошибка.</strong> Думать, что с ORM знать SQL не нужно. Любой сложный запрос рано или поздно придётся смотреть через <code>ToQueryString</code>, читать план выполнения, проверять индексы и разбирать, почему EF сделал десять запросов вместо одного. ORM экономит на однообразном коде, но не прячет базу полностью: это как раз тот случай, когда утечка абстракции полезна.</p>
+<p><strong>Проверьте себя.</strong> Какие задачи, кроме генерации SQL, EF Core решает в примере выше?</p>
+<p>Дальше разберёмся, откуда эти возможности берутся: центральный объект EF Core — <code>DbContext</code>, который держит модель, соединение и список изменённых записей.</p>
+<h2 id="dbcontext-и-dbset">2. DbContext и DbSet</h2>
+<p>В коде из прошлого раздела появились <code>Db.Open()</code> и <code>context.Books</code>. <code>DbContext</code> — это рабочая сессия с базой, единица работы (unit of work): он знает модель, открывает и закрывает соединение, выполняет запросы и копит изменения до <code>SaveChanges</code>. Аналогия из быта: контекст похож на корзину покупок в интернет-магазине. Вы складываете товары, правите количество, а заказ уходит на сервер одним нажатием; держать корзину открытой неделю бессмысленно.</p>
+<p><code>DbSet&lt;T&gt;</code> — свойство контекста, представляющее таблицу сущности <code>T</code>. Оно реализует <code>IQueryable&lt;T&gt;</code>, поэтому по нему можно писать LINQ-запросы, и <code>IEnumerable&lt;T&gt;</code>, поэтому его можно перебирать в <code>foreach</code>. Сам контекст не потокобезопасен: один экземпляр живёт на одну операцию или короткий сценарий и не передаётся между потоками. Это не ограничение на длину программы, а правило: контекст создают на единицу работы и освобождают.</p>
+<p>Чтобы контекст знал, к какой базе подключаться, ему передают <code>DbContextOptions</code>: строку подключения, провайдер и прочие настройки. В большом приложении их внедряют через механизм зависимостей (dependency injection), в демонстрации достаточно <code>DbContextOptionsBuilder</code> с готовым соединением. Метод <code>Add</code> меняет состояние объекта в памяти, а <code>SaveChanges</code> оборачивает все накопленные команды в транзакцию (transaction) и пишет их в базу: транзакция применяется целиком или не применяется вовсе.</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">partial</span> <span class="kw">class</span> LibraryContext <span class="op">:</span> DbContext</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LibraryContext</span><span class="op">(</span>DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> options<span class="op">)</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>options<span class="op">)</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DbSet<span class="op">&lt;</span>Book<span class="op">&gt;</span> Books <span class="op">=&gt;</span> Set<span class="op">&lt;</span>Book<span class="op">&gt;();</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DbSet<span class="op">&lt;</span>Author<span class="op">&gt;</span> Authors <span class="op">=&gt;</span> Set<span class="op">&lt;</span>Author<span class="op">&gt;();</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LibraryContext context <span class="op">=</span> Db<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;сущностей в модели: {context.Model.GetEntityTypes().Count()}&quot;</span><span class="op">);</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Books — это IQueryable: {context.Books is IQueryable&lt;Book&gt;}&quot;</span><span class="op">);</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в базе сначала: {context.Books.Count()} книг&quot;</span><span class="op">);</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Add</span><span class="op">(</span><span class="kw">new</span> Book</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    Title <span class="op">=</span> <span class="st">&quot;Герой нашего времени&quot;</span><span class="op">,</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    Year <span class="op">=</span> <span class="dv">1840</span><span class="op">,</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    Author <span class="op">=</span> <span class="kw">new</span> Author <span class="op">{</span> Name <span class="op">=</span> <span class="st">&quot;Лермонтов&quot;</span> <span class="op">},</span></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> tracked <span class="op">=</span> context<span class="op">.</span><span class="fu">ChangeTracker</span><span class="op">.</span><span class="fu">Entries</span><span class="op">().</span><span class="fu">Count</span><span class="op">();</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после Add отслеживается записей: {tracked}&quot;</span><span class="op">);</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> beforeSave <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Count</span><span class="op">();</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в базе до SaveChanges: {beforeSave} книг&quot;</span><span class="op">);</span></span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> afterSave <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Count</span><span class="op">();</span></span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в базе после SaveChanges: {afterSave} книг&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- context
+сущностей в модели: 2
+Books — это IQueryable: True
+в базе сначала: 0 книг
+после Add отслеживается записей: 2
+в базе до SaveChanges: 0 книг
+в базе после SaveChanges: 1 книг</code></pre>
+<p>Разберём вывод по строкам. Модель знает две сущности, <code>Author</code> и <code>Book</code>. <code>Books</code> действительно реализует <code>IQueryable&lt;Book&gt;</code>, поэтому к нему применимы методы LINQ. <code>Count()</code> сразу идёт в базу и возвращает 0, потому что <code>Db.Open()</code> создал пустую базу. После <code>Add</code> в трекере две записи: добавленная книга и связанный с ней автор, которого EF Core обнаружил через навигационное свойство. До <code>SaveChanges</code> в базе по-прежнему ноль книг: изменения живут в памяти. После <code>SaveChanges</code> появляется одна книга, а вместе с ней и автор.</p>
+<p>Обратите внимание на <code>partial</code> у класса: модель можно описывать в нескольких файлах, и мы воспользуемся этим в следующем разделе, вынеся настройку модели отдельно. Это не требование EF Core, а обычная возможность C#, которую удобно применять к контексту.</p>
+<p>На схеме показано устройство контекста: по <code>DbSet</code> на каждую сущность, трекер изменений и два пути в базу — чтение через <code>SELECT</code> и запись через <code>SaveChanges</code>.</p>
+<figure>
+<img src="assets/diagrams/4-l5/dbcontext-work.svg" alt="Устройство DbContext: DbSet для сущностей, ChangeTracker и два пути в базу" />
+<figcaption aria-hidden="true">Устройство DbContext: DbSet для сущностей, ChangeTracker и два пути в базу</figcaption>
+</figure>
+<p><strong>Типичная ошибка.</strong> Хранить один статический <code>DbContext</code> на всё приложение. Тогда он накапливает отслеживаемые объекты, отдаёт устаревшие закэшированные данные и ломается при одновременных запросах с нескольких потоков сообщением <code>A second operation was started on this context instance</code>. Создавайте контекст на единицу работы и освобождайте его через <code>using</code> или <code>await using</code>.</p>
+<p><strong>Проверьте себя.</strong> Почему <code>context.Books.Count()</code> показывает в базе 0 книг до <code>SaveChanges</code>, хотя <code>Add</code> уже выполнен?</p>
+<p>Контекст умеет работать с таблицами, но откуда он знает, какие в них столбцы и ключи? Это решает модель, о которой следующий раздел.</p>
+<h2 id="модель-и-соглашения">3. Модель и соглашения</h2>
+<p>В предыдущем примере вы не описывали ни таблицы <code>Books</code>, ни столбца <code>Title</code>, ни первичного ключа, но EF Core всё это знал. Он вывел структуру из самих классов по соглашениям (conventions) — набору правил вида «свойство <code>Id</code> или <code>&lt;ИмяТипа&gt;Id</code> считается первичным ключом (primary key)». Модель — это метаданные, построенные из ваших классов: какая сущность на какую таблицу отображается, какие свойства обязательны, какие индексы нужны.</p>
+<p>Основные соглашения EF Core перечислены ниже.</p>
+<ul>
+<li>Класс, упомянутый в <code>DbSet&lt;T&gt;</code>, становится сущностью.</li>
+<li>Свойство <code>Id</code> или <code>BookId</code> в классе <code>Book</code> становится первичным ключом.</li>
+<li>Ссылка <code>Author</code> вместе со скалярным <code>AuthorId</code> становится внешним ключом (foreign key) и связью.</li>
+<li><code>List&lt;Book&gt;</code> в <code>Author</code> становится навигационным свойством коллекции.</li>
+<li>Строка <code>string</code> при включённой поддержке nullable-ссылочных типов считается обязательной, <code>string?</code> — необязательной.</li>
+<li>Имя таблицы берётся из имени свойства <code>DbSet</code>: <code>Books</code>, <code>Authors</code>.</li>
+</ul>
+<p>Соглашения можно поправить атрибутами (<code>[Key]</code>, <code>[Required]</code>, <code>[MaxLength]</code>) или API модели в методе <code>OnModelCreating</code>. Fluent API сильнее атрибутов и умеет то, чего атрибуты не умеют: составные ключи, индексы, фильтры, настройку теневых свойств. Модель строится один раз при создании первого контекста и дальше не меняется.</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Book</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Id <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="st">&quot;&quot;</span><span class="op">;</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Year <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> AuthorId <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> Author Author <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="kw">null</span><span class="op">!;</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb8"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">partial</span> <span class="kw">class</span> LibraryContext</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">OnModelCreating</span><span class="op">(</span>ModelBuilder model<span class="op">)</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>        model<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;()</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Property</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">)</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">HasMaxLength</span><span class="op">(</span><span class="dv">200</span><span class="op">)</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">IsRequired</span><span class="op">();</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>        model<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;()</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">HasIndex</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">)</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">IsUnique</span><span class="op">();</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- model
+таблица Authors
+  Id: Int32, обязательное: да, ключ
+  Name: String, обязательное: да, не ключ
+таблица Books
+  Id: Int32, обязательное: да, ключ
+  AuthorId: Int32, обязательное: да, не ключ
+  Title: String, обязательное: да, не ключ
+  Year: Int32, обязательное: да, не ключ
+Title: максимум 200 символов
+индексов у Books: 2</code></pre>
+<p>Вывод показывает, что модель получилась ровно такой, как задумано: <code>Id</code> — ключ, все столбцы обязательные, <code>Title</code> ограничен 200 символами. Обязательность <code>Title</code> и <code>Name</code> определилась не из атрибутов, а из типов: <code>string</code> в проекте с включённым <code>Nullable</code> означает «не null». У <code>Books</code> два индекса (index) — вспомогательные структуры базы для быстрого поиска строк: уникальный по <code>Title</code> из <code>OnModelCreating</code> и обычный по <code>AuthorId</code>, который EF Core добавил сам для внешнего ключа.</p>
+<p><strong>Типичная ошибка.</strong> Создавать уникальный индекс по строке без ограничения длины. В SQL Server индекс по <code>nvarchar(max)</code> создать нельзя, и миграция упадёт. <code>HasMaxLength(200)</code> здесь стоит не для красоты: он задаёт реальный тип столбца, по которому можно строить индекс.</p>
+<p><strong>Проверьте себя.</strong> Как EF Core понял, что первичный ключ у <code>Book</code> — это <code>Id</code>, если в классе нет ни одного атрибута?</p>
+<p>Модель готова. Следующий вопрос: как из неё получить настоящую базу и как менять её схему, когда код развивается.</p>
+<h2 id="code-first-и-миграции">4. Code First и миграции</h2>
+<p>Модель есть, но базы ещё нет. Кто создаёт таблицы и что делать, когда в класс добавили поле? Здесь есть два направления работы. В подходе Code First единственный источник правды — код модели: вы описываете классы, а EF Core строит по ним схему. В подходе Database First источник правды — существующая база, а классы генерируются из неё командой <code>dotnet ef dbcontext scaffold</code>. Оба подхода поддерживает один и тот же EF Core, а выбирать стоит по тому, что уже существует в проекте.</p>
+<p>Для развития схемы в Code First служат миграции (migrations). Миграция — это файл с методами <code>Up</code> и <code>Down</code> и снимком модели на момент создания. Команда <code>dotnet ef migrations add InitialCreate</code> создаёт миграцию, <code>dotnet ef database update</code> применяет её к базе, а таблица <code>__EFMigrationsHistory</code> хранит, какие миграции уже применены. Метод <code>EnsureCreated</code>, который использует наша демонстрация, создаёт схему напрямую, без истории: это удобно для тестов и учебных примеров, но не для сопровождения базы.</p>
+<p>В этом окружении миграции не запускались: в нём нет пакета <code>Microsoft.EntityFrameworkCore.Design</code>, а глобальная команда <code>dotnet ef</code> не стартует. Поэтому демонстрация применяет <code>EnsureCreated</code>, а SQL ниже получен через <code>Database.GenerateCreateScript()</code> — это тот же DDL, который EF Core положил бы в первую миграцию. Команды для реального проекта выглядят так:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef migrations add InitialCreate</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef database update</span></code></pre></div>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LibraryContext context <span class="op">=</span> Db<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;SQL, который EF Core строит по модели:&quot;</span><span class="op">);</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>context<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">GenerateCreateScript</span><span class="op">());</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- schema
+SQL, который EF Core строит по модели:
+CREATE TABLE &quot;Authors&quot; (
+    &quot;Id&quot; INTEGER NOT NULL CONSTRAINT &quot;PK_Authors&quot; PRIMARY KEY AUTOINCREMENT,
+    &quot;Name&quot; TEXT NOT NULL
+);
+CREATE INDEX &quot;IX_Books_AuthorId&quot; ON &quot;Books&quot; (&quot;AuthorId&quot;);
+CREATE UNIQUE INDEX &quot;IX_Books_Title&quot; ON &quot;Books&quot; (&quot;Title&quot;);</code></pre>
+<p>В полном выводе между этими строками есть ещё <code>CREATE TABLE "Books"</code> с полями <code>Id</code>, <code>Title</code>, <code>Year</code>, <code>AuthorId</code> и внешним ключом на <code>Authors</code> с <code>ON DELETE CASCADE</code>. В блоке выше остались таблица <code>Authors</code> и индексы: строка внешнего ключа длиннее 80 символов и не влезает в ширину блока кода, а её смысл разберём словами.</p>
+<p>По схеме видно, как модель стала DDL (data definition language, язык описания структуры базы). <code>Id</code> получил <code>PRIMARY KEY AUTOINCREMENT</code>: в SQLite целочисленный ключ связан со скрытым <code>rowid</code>, и EF Core пользуется этим. <code>NOT NULL</code> появились из обязательных свойств. <code>AuthorId</code> стал внешним ключом, а <code>ON DELETE CASCADE</code> означает, что удаление автора удалит его книги — это следствие обязательной связи, о которой поговорим в разделе 7. Уникальный индекс по <code>Title</code> защищает от дублей на уровне базы, а не только кода.</p>
+<p><strong>Типичная ошибка.</strong> Смешивать <code>EnsureCreated</code> и миграции. Если база создана через <code>EnsureCreated</code>, таблицы <code>__EFMigrationsHistory</code> в ней нет, и <code>database update</code> попытается создать уже существующие таблицы. Выберите одно: <code>EnsureCreated</code> для тестов и демонстраций, миграции для всего, что живёт дольше одного запуска.</p>
+<p><strong>Проверьте себя.</strong> Чем <code>EnsureCreated</code> отличается от миграции, если обе создают таблицы?</p>
+<p>Схема умеет создаваться и обновляться. Теперь посмотрим, как запросы из C# попадают в эту базу.</p>
+<h2 id="linq-запросы-и-их-трансляция-в-sql">5. LINQ-запросы и их трансляция в SQL</h2>
+<p>Вы пишете <code>context.Books.Where(book =&gt; book.Year &gt; 1850)</code>, а выполняет это база. Кто и когда переводит C# в SQL? Ответ связан с типом <code>IQueryable&lt;T&gt;</code>: он хранит не результат, а описание запроса в виде дерева выражений (expression tree). Дерево выражений — это структура данных, где лямбда представлена узлами, а не скомпилированным методом; провайдер EF Core может прочитать её и перевести в SQL.</p>
+<p>Пока вы вызываете <code>Where</code>, <code>OrderBy</code> или <code>Select</code>, запрос только строится: методы добавляют узлы в дерево. SQL выполняется в момент перечисления: в <code>foreach</code>, при вызове <code>ToList</code>, <code>Count</code> или <code>First</code>. Это называется отложенным выполнением (deferred execution). Разница между <code>IQueryable&lt;T&gt;</code> и <code>IEnumerable&lt;T&gt;</code> принципиальна: <code>IEnumerable</code> выполняет LINQ в памяти, а <code>IQueryable</code> отдаёт работу провайдеру. Как только вы вызовите <code>AsEnumerable</code> или <code>ToList</code> слишком рано, из базы приедет всё, что было в запросе до этого места.</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>IQueryable<span class="op">&lt;</span>Book<span class="op">&gt;</span> query <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span> <span class="op">&gt;</span> <span class="dv">1850</span><span class="op">)</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">);</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;запрос построен, в базу ещё не ходили&quot;</span><span class="op">);</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;SQL:&quot;</span><span class="op">);</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>query<span class="op">.</span><span class="fu">ToQueryString</span><span class="op">());</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;результат:&quot;</span><span class="op">);</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>Book book <span class="kw">in</span> query<span class="op">)</span></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{book.Year}: {book.Title}&quot;</span><span class="op">);</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- linq
+запрос построен, в базу ещё не ходили
+SQL:
+SELECT &quot;b&quot;.&quot;Id&quot;, &quot;b&quot;.&quot;AuthorId&quot;, &quot;b&quot;.&quot;Title&quot;, &quot;b&quot;.&quot;Year&quot;
+FROM &quot;Books&quot; AS &quot;b&quot;
+WHERE &quot;b&quot;.&quot;Year&quot; &gt; 1850
+ORDER BY &quot;b&quot;.&quot;Year&quot;
+результат:
+1869: Война и мир
+1878: Анна Каренина
+книг до 1850 года: 1</code></pre>
+<p>Сравните два оператора: <code>Where</code> и <code>OrderBy</code> дали <code>WHERE</code> и <code>ORDER BY</code>, а список столбцов EF Core составил сам из свойств <code>Book</code>, без <code>SELECT *</code>. Псевдоним <code>"b"</code> и кавычки — особенности диалекта SQLite. Обратите внимание: <code>ToQueryString</code> не выполнил запрос, он только показал SQL; строки результата появились после входа в <code>foreach</code>. Отдельный <code>Count</code> в конце — второй запрос, потому что это отдельная агрегатная операция.</p>
+<p>На схеме ниже путь запроса разложен на шаги: код строит дерево, провайдер переводит его в SQL, база возвращает строки, а EF Core материализует из них объекты.</p>
+<figure>
+<img src="assets/diagrams/4-l5/linq-translation.svg" alt="Путь LINQ-запроса: дерево выражений, перевод в SQL, выполнение и материализация" />
+<figcaption aria-hidden="true">Путь LINQ-запроса: дерево выражений, перевод в SQL, выполнение и материализация</figcaption>
+</figure>
+<p><strong>Типичная ошибка.</strong> Вызвать в <code>Where</code> собственный метод, который EF Core не умеет переводить, и получить <code>InvalidOperationException: The LINQ expression could not be translated</code>. Вторая половина той же ошибки — перестраховаться и вставить <code>.AsEnumerable()</code> перед фильтром: тогда из базы приедет вся таблица, а фильтр будет работать в памяти. Переводите фильтрацию в методы, понятные провайдеру, и проверяйте сгенерированный SQL.</p>
+<p><strong>Проверьте себя.</strong> Почему <code>ToQueryString</code> показывает SQL, а строки результата появляются только после <code>foreach</code>?</p>
+<p>Запросы читают данные. Но EF Core умеет и записывать изменения, не указывая вручную ни <code>UPDATE</code>, ни <code>WHERE</code> по ключу. Как он это делает, разберём дальше.</p>
+<h2 id="отслеживание-изменений-и-savechanges">6. Отслеживание изменений и SaveChanges</h2>
+<p>Вы прочитали книгу, поменяли <code>Title</code> и вызвали <code>SaveChanges</code>. EF Core обновил ровно одну строку, хотя вы не писали <code>UPDATE</code> и не указывали <code>WHERE Id = 1</code>. Откуда он знает, что изменилось и какую запись трогать? Ответ даёт механизм отслеживания изменений (change tracking), который работает у каждого контекста.</p>
+<p>Когда запрос возвращает сущность, контекст кладёт её в карту идентичности (identity map) по паре «тип сущности + первичный ключ» и запоминает снимок значений. У каждой отслеживаемой сущности есть состояние: <code>Unchanged</code>, <code>Added</code>, <code>Modified</code>, <code>Deleted</code> или <code>Detached</code>. При изменении свойства состояние само по себе не меняется: сравнение с снимком происходит в <code>DetectChanges</code>, который вызывается перед <code>SaveChanges</code> или при обращении к <code>Entry</code>. Найденные различия превращаются в <code>Modified</code> и запоминаются исходные значения для <code>WHERE</code>.</p>
+<p>Отсюда простая механика <code>SaveChanges</code>: EF Core обходит трекер, превращает <code>Added</code> в <code>INSERT</code>, <code>Modified</code> в <code>UPDATE</code> с условием по ключу, <code>Deleted</code> в <code>DELETE</code>, выполняет команды в правильном порядке зависимостей внутри транзакции и переводит сущности обратно в <code>Unchanged</code>. <code>AsNoTracking</code> отключает этот механизм для запросов только на чтение: объекты приходят в состоянии <code>Detached</code>, памяти тратится меньше, но изменения по ним не сохранятся.</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>Book book <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">).</span><span class="fu">First</span><span class="op">();</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после чтения: {context.Entry(book).State}&quot;</span><span class="op">);</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>book<span class="op">.</span><span class="fu">Title</span> <span class="op">=</span> <span class="st">&quot;Евгений Онегин (изд. 2)&quot;</span><span class="op">;</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после правки: {context.Entry(book).State}&quot;</span><span class="op">);</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>Book fromDb <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">AsNoTracking</span><span class="op">()</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">).</span><span class="fu">First</span><span class="op">();</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в базе до SaveChanges: {fromDb.Title}&quot;</span><span class="op">);</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после SaveChanges: {context.Entry(book).State}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- tracking
+после чтения: Unchanged
+после правки: Modified
+в базе до SaveChanges: Евгений Онегин
+после SaveChanges: Unchanged
+в базе после SaveChanges: Евгений Онегин (изд. 2)
+AsNoTracking: Detached
+Новая книга: Added
+Анна Каренина: Deleted</code></pre>
+<p>Первая строка вывода показывает <code>Unchanged</code>: объект прочитан и совпадает с базой. После правки <code>Title</code> состояние стало <code>Modified</code>, а запрос с <code>AsNoTracking</code> в это время прочитал из базы старое значение — трекер хранит изменённый объект, но база ещё не знает о правке. <code>SaveChanges</code> выполнил <code>UPDATE</code>, и состояние вернулось в <code>Unchanged</code>; повторное чтение уже вернуло новое название. Вторая часть демонстрации показывает остальные состояния: объект вне трекера получает <code>Detached</code>, добавленный — <code>Added</code>, удалённый — <code>Deleted</code>.</p>
+<p><strong>Типичная ошибка.</strong> Прочитать сущность через <code>AsNoTracking</code>, изменить её и ждать, что <code>SaveChanges</code> что-нибудь сохранит. Detached-объект трекером не виден: изменение останется в памяти и молча исчезнет. Либо читайте с отслеживанием, либо явно присоедините объект через <code>Attach</code> или <code>Update</code> и осознанно выберите, какие свойства считать изменёнными.</p>
+<p><strong>Проверьте себя.</strong> Почему после изменения <code>Title</code> база до <code>SaveChanges</code> всё ещё отдаёт старое значение, хотя в отслеживаемом объекте оно новое?</p>
+<p>Мы всё время работали с одной таблицей, но настоящая модель состоит из связей. Перейдём к ним.</p>
+<h2 id="связи-сущностей">7. Связи сущностей</h2>
+<p>У автора есть книги, а у книги есть автор: у Толстого две книги, у «Анны Карениной» один автор. В C# эта связь выражается ссылкой <code>Book.Author</code> и коллекцией <code>Author.Books</code>, в базе — столбцом <code>AuthorId</code> и внешним ключом. EF Core должен согласовать эти два представления, и делает это через навигационные свойства (navigation properties).</p>
+<p>Основных видов связей три: «один к одному», «один ко многим» и «многие ко многим». Автор и книги в нашей модели связаны как «один ко многим»: у книги один автор, у автора много книг. Для «многие ко многим» EF Core создаёт промежуточную таблицу автоматически, если в обеих сущностях есть коллекции. Сторона с внешним ключом называется зависимой (dependent), сторона со ссылками на неё — главной (principal).</p>
+<p>Связь нужно не только описать, но и загрузить. <code>Include</code> подгружает её жадным способом (eager loading) и превращает в JOIN (соединение таблиц) или несколько запросов; <code>ThenInclude</code> продолжает цепочку; ленивая загрузка (lazy loading) по умолчанию выключена и требует прокси. Если связь не загружена, навигационное свойство останется <code>null</code> или пустой коллекцией, поэтому в цикле по авторам без <code>Include</code> легко получить неверный счёт.</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>Author author <span class="kw">in</span> context<span class="op">.</span><span class="fu">Authors</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Include</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Books</span><span class="op">)</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">))</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{author.Name}: {author.Books.Count} книг&quot;</span><span class="op">);</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb18"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>Author tolstoy <span class="op">=</span> context<span class="op">.</span><span class="fu">Authors</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Include</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Books</span><span class="op">)</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">First</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Name</span> <span class="op">==</span> <span class="st">&quot;Толстой&quot;</span><span class="op">);</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;у Толстого книг: {tolstoy.Books.Count}&quot;</span><span class="op">);</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">Authors</span><span class="op">.</span><span class="fu">Remove</span><span class="op">(</span>tolstoy<span class="op">);</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- relations
+авторы и книги:
+Пушкин: 1 книг
+Толстой: 2 книг
+книга без Include:
+Евгений Онегин, AuthorId = 1, автор загружен: False
+у Толстого книг: 2
+книг в базе после удаления автора: 1</code></pre>
+<p>Вывод подтверждает три вещи. С <code>Include</code> коллекция книг заполнена, и <code>Count</code> не ходит в базу за каждой книгой. Без <code>Include</code> у книги есть <code>AuthorId</code>, но <code>Author</code> равно <code>null</code> — внешний ключ говорит о связи, а объект автора не загружен. После удаления Толстого его две книги исчезли вместе с ним: связь обязательная, поэтому сработал каскад. Обратите внимание, что это удаление прошло через <code>SaveChanges</code>, а не прямым SQL: трекер знает и автора, и загруженные книги.</p>
+<p><strong>Типичная ошибка.</strong> Обходить авторов циклом и обращаться к <code>author.Books</code> без <code>Include</code>. Без ленивой загрузки коллекция пустая, с ленивой загрузкой каждая итерация даёт отдельный SQL — знаменитая проблема N+1 запроса. Явный <code>Include</code> или проекция нужных полей решают её одним запросом.</p>
+<p><strong>Проверьте себя.</strong> Почему после <code>Include(a =&gt; a.Books)</code> счётчик книг у автора уже не требует нового запроса?</p>
+<p>Синхронные запросы работают, но в реальном приложении они часто выполняются в ожидании базы. Последний раздел — о том, как это ожидание не блокировать.</p>
+<h2 id="асинхронные-методы">8. Асинхронные методы</h2>
+<p>Запрос к базе почти всегда ожидание: диск, сеть, блокировка. Пока база ищет строки, поток мог бы обслуживать другие запросы, но при синхронном вызове он просто спит. В главе 3 мы разбирали <code>Task</code> и <code>await</code>: async-код освобождает поток на время ввода-вывода и продолжает работу, когда результат готов. EF Core следует тем же правилам.</p>
+<p>Почти у каждого метода EF Core есть асинхронный двойник: <code>ToListAsync</code>, <code>FirstOrDefaultAsync</code>, <code>CountAsync</code>, <code>SaveChangesAsync</code>, <code>FindAsync</code>. Они возвращают <code>Task</code> или <code>Task&lt;T&gt;</code> и принимают необязательный <code>CancellationToken</code>. SQL при этом тот же: асинхронность меняет не запрос, а способ ожидания. Контекст по-прежнему не потокобезопасен, поэтому одну и ту же сессию нельзя одновременно использовать в двух задачах.</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>await <span class="kw">using</span> LibraryContext context <span class="op">=</span> Db<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>Db<span class="op">.</span><span class="fu">Seed</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> count <span class="op">=</span> await context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">CountAsync</span><span class="op">();</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;книг: {count}&quot;</span><span class="op">);</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>Book<span class="op">&gt;</span> old <span class="op">=</span> await context<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span> <span class="op">&lt;</span> <span class="dv">1850</span><span class="op">)</span></span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">)</span></span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">ToListAsync</span><span class="op">();</span></span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> titles <span class="op">=</span> <span class="dt">string</span><span class="op">.</span><span class="fu">Join</span><span class="op">(</span><span class="st">&quot;, &quot;</span><span class="op">,</span> old<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">));</span></span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;до 1850 года: {titles}&quot;</span><span class="op">);</span></span></code></pre></div>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Add</span><span class="op">(</span><span class="kw">new</span> Book</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>    Title <span class="op">=</span> <span class="st">&quot;Отцы и дети&quot;</span><span class="op">,</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>    Year <span class="op">=</span> <span class="dv">1862</span><span class="op">,</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    Author <span class="op">=</span> <span class="kw">new</span> Author <span class="op">{</span> Name <span class="op">=</span> <span class="st">&quot;Тургенев&quot;</span> <span class="op">},</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> saved <span class="op">=</span> await context<span class="op">.</span><span class="fu">SaveChangesAsync</span><span class="op">();</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;сохранено строк: {saved}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- async
+книг: 3
+до 1850 года: Евгений Онегин
+сохранено строк: 2
+нашли: Отцы и дети (1862)</code></pre>
+<p>Запросы те же, что в синхронных разделах, но выполнение не блокирует поток. <code>SaveChangesAsync</code> вернул 2: были вставлены книга и автор, то есть две записи. <code>FirstOrDefaultAsync</code> в конце вернул найденную сущность или <code>null</code>, если бы совпадения не было. Обратите внимание на <code>await using</code>: контекст реализует <code>IAsyncDisposable</code>, и освобождать его асинхронно правильнее в async-коде.</p>
+<p>Честное ограничение: провайдер SQLite не умеет настоящего асинхронного ввода-вывода и выполняет команды синхронно под капотом. Асинхронный API всё равно полезен: код одинаков для SQLite, SQL Server и PostgreSQL, а на сетевой базе <code>await</code> реально освобождает поток. Для учебной модели важна форма записи, а выигрыш зависит от провайдера.</p>
+<p><strong>Типичная ошибка.</strong> Запускать параллельные запросы на одном контексте через <code>Task.WhenAll</code>: <code>Task.WhenAll(context.Books.CountAsync(), context.Authors.CountAsync())</code> приводит к <code>InvalidOperationException: A second operation was started on this context instance before a previous operation completed</code>. Контекст не потокобезопасен; если нужны параллельные запросы, создайте отдельный контекст на каждую задачу.</p>
+<p><strong>Проверьте себя.</strong> Что делает <code>await</code> перед <code>ToListAsync</code>, если провайдер SQLite всё равно выполняет команду синхронно?</p>
+<p>Это была последняя тема, которая понадобится для практики. Дальше вы сами напишете контекст, модель и запросы.</p>
+<h2 id="соответствие-результатам-освоения">Соответствие результатам освоения</h2>
+<p><strong>ПК 1.2.</strong> Вы пишете модуль доступа к данным: описываете сущности и <code>DbContext</code>, настраиваете модель, выполняете запросы через LINQ, сохраняете изменения через <code>SaveChanges</code>, настраиваете связи и переводите операции на асинхронные методы. Демонстрационный проект <code>course/chapter-04/assets/exec/4-l5/demo/</code> содержит все восемь сценариев лекции и собирается без сети из локального кэша NuGet.</p>
+<p><strong>ОК 01.</strong> Вы выбираете инструмент под задачу: ORM вместо ручного ADO.NET для типового доступа к данным, <code>EnsureCreated</code> для тестов и миграции для сопровождения, синхронный вызов для короткого скрипта и асинхронный для долгого ожидания. Понимание сгенерированного SQL позволяет распознать, когда абстракция мешает.</p>
+<p><strong>ОК 06.</strong> Любая работа с базой означает ответственность за сохранность записей и защиту персональной информации. Отслеживание изменений и <code>SaveChanges</code> дают единый контролируемый путь записи и удобный журнал того, что именно изменилось; доступ к базе ограничивается правами, а удаление и правка чужих сведений без основания недопустимы. Внутренний контроль начинается с прозрачных операций, а не с ручных исправлений в обход приложения.</p>
+<h2 id="резюме">Резюме</h2>
+<ul>
+<li>ORM сопоставляет классы таблицам, объекты строкам и переводит LINQ в SQL; EF Core делает это для .NET.</li>
+<li><code>DbContext</code> — короткоживущая единица работы с моделью, соединением и трекером; <code>DbSet&lt;T&gt;</code> — таблица сущности в виде <code>IQueryable&lt;T&gt;</code>.</li>
+<li>Модель строится из классов по соглашениям и уточняется атрибутами или Fluent API в <code>OnModelCreating</code>.</li>
+<li>Code First ведёт схему от кода; миграции хранят историю изменений, <code>EnsureCreated</code> подходит только для тестов и демонстраций.</li>
+<li><code>IQueryable</code> описывает запрос деревом выражений и выполняет его при перечислении; SQL видно через <code>ToQueryString</code>.</li>
+<li>Трекер хранит снимок значений и состояния <code>Unchanged</code>, <code>Added</code>, <code>Modified</code>, <code>Deleted</code>, <code>Detached</code>; <code>SaveChanges</code> превращает их в команды в одной транзакции.</li>
+<li>Связи задаются навигационными свойствами и внешними ключами; <code>Include</code> загружает их явно, отсутствие загрузки даёт null или N+1.</li>
+<li>Асинхронные методы EF Core освобождают поток на время ожидания базы, но не делают контекст потокобезопасным.</li>
+</ul>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Какие задачи ORM решает, кроме перевода запросов в SQL, и почему знание SQL всё равно остаётся нужным?</li>
+<li>Чем <code>DbContext</code> отличается от <code>DbSet&lt;T&gt;</code> и почему контекст не делают долгоживущим?</li>
+<li>Перечислите три соглашения EF Core, по которым класс <code>Book</code> с <code>Id</code>, <code>Title</code> и <code>Author</code> превращается в модель.</li>
+<li>Чем Code First отличается от Database First и когда какой подход выбирают?</li>
+<li>Почему <code>EnsureCreated</code> нельзя смешивать с миграциями?</li>
+<li>Что такое отложенное выполнение и чем <code>IQueryable&lt;T&gt;</code> отличается от <code>IEnumerable&lt;T&gt;</code>?</li>
+<li>Как EF Core узнаёт, что сущность изменена, и какую роль играет снимок значений?</li>
+<li>Что произойдёт при удалении автора, у которого две книги, если связь обязательная?</li>
+<li>Почему <code>Include</code> не решает проблему N+1 автоматически, если им пользоваться неправильно?</li>
+<li>Чем <code>ToListAsync</code> отличается от <code>ToList</code> и почему один контекст нельзя использовать в двух параллельных запросах?</li>
+</ol>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>ИР 14. Начало работы с EF Core — https://learn.microsoft.com/ru-ru/ef/core/get-started/overview/first-app</li>
+<li>ИР 15. Миграции в EF Core — https://learn.microsoft.com/ru-ru/ef/core/managing-schemas/migrations/</li>
+<li>ИР 16. Настройка DbContext — https://learn.microsoft.com/ru-ru/ef/core/dbcontext-configuration/</li>
+<li>ИР 18. Запросы в EF Core — https://learn.microsoft.com/ru-ru/ef/core/querying/</li>
+<li>Демонстрационный проект: <code>course/chapter-04/assets/exec/4-l5/demo/</code></li>
+<li>Схемы: <code>assets/diagrams/4-l5/orm-role.svg</code>, <code>assets/diagrams/4-l5/dbcontext-work.svg</code>, <code>assets/diagrams/4-l5/linq-translation.svg</code></li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

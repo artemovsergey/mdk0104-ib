@@ -5,8 +5,7 @@ description: Собирает презентацию к лекции — оди�
 
 # Презентация
 
-> **Профиль:** исходник слайдов в Markdown. Сборка и оформление презентации —
-> `build-presentation-html` и `templates/presentation/`; тема reveal по умолчанию не используется.
+> **Профиль:** исходник слайдов в Markdown, PPTX — через `tools/render_presentation.py`.
 
 
 ## Когда применять
@@ -17,13 +16,13 @@ description: Собирает презентацию к лекции — оди�
 ## Вход
 
 - `plan.yml` по `id` занятия: путь `presentation` и лекция-пререквизит.
-- `course.yaml`: предмет, специальность, группа, стек.
+- `course.yaml`: предмет, специальность, группа, стек и `stack_source`.
 - Лекция целиком.
 - Схемы из `dist/figures/` или `assets/`, не рисуются заново.
 
 ## Формат
 
-Один файл `presentations/chapter-NN/presentation-NN.md`. Слайды через `---`.
+Один файл `course/chapter-NN/presentation-NN.md`. Слайды через `---`.
 Первый заголовок `#`, остальные `##`. Подзаголовок — строка после `#`.
 Заметки `<!-- notes: ... -->` в конце слайда.
 
@@ -57,7 +56,7 @@ description: Собирает презентацию к лекции — оди�
 - Рендер: собрать PPTX/PDF выбранным инструментом, прогнать
   `python3 scripts/check_presentation_layout.py dist` (переполнение, вылет за границы,
   мелкий кегль) и просмотреть глазами.
-  Сборка: `python tools/render_presentation.py --input presentations/chapter-NN/presentation-NN.md --out dist/presentations` (интерпретатор `.venv`). Проверить PDF глазами.
+  Сборка: `python tools/render_presentation.py --input course/chapter-NN/presentation-NN.md --out dist/presentations` (интерпретатор `.venv`). Проверить PDF глазами.
 
 ## Запреты
 

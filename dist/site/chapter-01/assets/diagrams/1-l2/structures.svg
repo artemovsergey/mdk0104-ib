@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460"
+     viewBox="0 0 1000 460" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Выбор структуры данных по способу доступа</title>
+  <desc id="desc">Массив подходит для доступа по номеру при известном размере,
+    List — для растущего упорядоченного набора, Dictionary — для поиска по
+    уникальному ключу, HashSet — для проверки уникальности.</desc>
+
+  <rect width="1000" height="460" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="20" y="44" font-size="22" font-weight="700" fill="#0F2740">
+      Как вы будете обращаться к данным?
+    </text>
+
+    <!-- Массив -->
+    <rect x="30" y="80" width="220" height="250" rx="12"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="140" y="118" font-size="20" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Массив</text>
+    <text x="140" y="142" font-size="15" text-anchor="middle"
+          fill="#64748B">int[] scores</text>
+    <g font-size="15" fill="#0F2740">
+      <text x="50" y="182">Доступ по номеру</text>
+      <text x="50" y="208">Размер известен</text>
+      <text x="50" y="234">Фиксированная длина</text>
+    </g>
+    <text x="50" y="282" font-size="15" fill="#14B8A6">O(1) по индексу</text>
+    <text x="50" y="308" font-size="15" fill="#64748B">Length, 0..Length-1</text>
+
+    <!-- List -->
+    <rect x="280" y="80" width="220" height="250" rx="12"
+          fill="#14B8A6" fill-opacity="0.12" stroke="#14B8A6" stroke-width="2"/>
+    <text x="390" y="118" font-size="20" font-weight="700"
+          text-anchor="middle" fill="#0F2740">List&lt;T&gt;</text>
+    <text x="390" y="142" font-size="15" text-anchor="middle"
+          fill="#64748B">List&lt;string&gt; todo</text>
+    <g font-size="15" fill="#0F2740">
+      <text x="300" y="182">Растущий набор</text>
+      <text x="300" y="208">Порядок важен</text>
+      <text x="300" y="234">Добавление и удаление</text>
+    </g>
+    <text x="300" y="282" font-size="15" fill="#14B8A6">O(1) в конец</text>
+    <text x="300" y="308" font-size="15" fill="#64748B">Count, Add, Remove</text>
+
+    <!-- Dictionary -->
+    <rect x="530" y="80" width="220" height="250" rx="12"
+          fill="#F59E0B" fill-opacity="0.14" stroke="#F59E0B" stroke-width="2"/>
+    <text x="640" y="118" font-size="20" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Dictionary</text>
+    <text x="640" y="142" font-size="15" text-anchor="middle"
+          fill="#64748B">Dictionary&lt;string, int&gt;</text>
+    <g font-size="15" fill="#0F2740">
+      <text x="550" y="182">Поиск по ключу</text>
+      <text x="550" y="208">Ключи уникальны</text>
+      <text x="550" y="234">Пары ключ — значение</text>
+    </g>
+    <text x="550" y="282" font-size="15" fill="#14B8A6">O(1) в среднем</text>
+    <text x="550" y="308" font-size="15" fill="#64748B">TryGetValue, Keys</text>
+
+    <!-- HashSet -->
+    <rect x="780" y="80" width="190" height="250" rx="12"
+          fill="#64748B" fill-opacity="0.12" stroke="#64748B" stroke-width="2"/>
+    <text x="875" y="118" font-size="20" font-weight="700"
+          text-anchor="middle" fill="#0F2740">HashSet&lt;T&gt;</text>
+    <text x="875" y="142" font-size="15" text-anchor="middle"
+          fill="#64748B">HashSet&lt;string&gt;</text>
+    <g font-size="15" fill="#0F2740">
+      <text x="800" y="182">Только уникальность</text>
+      <text x="800" y="208">Без значения</text>
+      <text x="800" y="234">Быстрая проверка</text>
+    </g>
+    <text x="800" y="282" font-size="15" fill="#14B8A6">O(1) в среднем</text>
+    <text x="800" y="308" font-size="15" fill="#64748B">Add, Contains</text>
+
+    <text x="20" y="390" font-size="16" fill="#64748B">
+      Сначала ответьте: нужен номер, порядок или ключ? Структура следует из
+      ответа.
+    </text>
+    <text x="20" y="420" font-size="15" fill="#64748B">
+      List.Contains просматривает элементы по одному, Dictionary ищет по ключу
+      за один шаг.
+    </text>
+  </g>
+</svg>

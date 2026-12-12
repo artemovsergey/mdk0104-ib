@@ -12,11 +12,10 @@
    это уже два стандарта, которые разойдутся.
 2. Текст рубрики не продублирован в агентах, скиллах и документах: рубрики
    живут в `_shared/rubrics/`, остальные ссылаются.
-3. Конфиги, которые должны существовать в одном экземпляре, не разошлись:
-   `docs/model-profiles.yml` против `.agents/model-profiles.yml`.
-4. Отчёты проверки ссылаются на существующую рубрику и на её актуальную версию.
+3. Отчёты проверки ссылаются на существующую рубрику и на её актуальную версию:
+   старый `docs/<stem>-review.md` и новый `docs/reviews/<id>/review.md`.
    Корень курса задаётся `--root PATH` (по умолчанию — репозиторий скрипта).
-5. `--global`: локальные копии скиллов и агентов совпадают с глобальными
+4. `--global`: локальные копии скиллов и агентов совпадают с глобальными
    (`~/.config/opencode/`), иначе правка дойдёт только до одной машины.
 """
 
@@ -48,9 +47,6 @@ WARNINGS: list[str] = []
 
 RUBRIC_DIR = ROOT / ".agents" / "skills" / "_shared" / "rubrics"
 RUBRIC_PATTERN = re.compile(r"^\{2,}")
-DUPLICATE_PAIRS = [
-    ("docs/model-profiles.yml", ".agents/model-profiles.yml"),
-]
 DOC_FILES = ["AGENTS.md", "docs/pipeline.md", "docs/writing-style.md", "docs/visual-style.md"]
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 
@@ -139,27 +135,6 @@ def check_rubric_copies() -> None:
                 )
 
 
-def check_duplicate_configs() -> None:
-    """Два файла с одним смыслом не должны расходиться.
-
-    Файл-указатель (ссылается на канон и не содержит самих данных) — не копия,
-    а ссылка: такой случай пропускаем.
-    """
-    for first, second in DUPLICATE_PAIRS:
-        a, b = ROOT / first, ROOT / second
-        if not (a.exists() and b.exists()):
-            continue
-        first_text, second_text = read(a), read(b)
-        first_key = Path(second).name
-        if first_key in first_text and "profiles:" not in first_text:
-            continue  # указатель на канон, дублирования нет
-        if first_text != second_text:
-            error(
-                f"{first} и {second} расходятся: один факт в двух местах. "
-                f"Канон — {second}, {first} должен ссылаться на него"
-            )
-
-
 def check_report_rubrics() -> None:
     if not RUBRIC_DIR.is_dir():
         return
@@ -176,9 +151,12 @@ def check_report_rubrics() -> None:
             continue
         versions[str(name)] = str(version)
 
-    for report in sorted((ROOT / "docs").glob("*-review*.md")) + sorted(
+    reports = sorted((ROOT / "docs").glob("*-review*.md")) + sorted(
         (ROOT / "docs").glob("*-recheck*.md")
-    ):
+    )
+    reports += sorted((ROOT / "docs" / "reviews").glob("*/review*.md"))
+    reports += sorted((ROOT / "docs" / "reviews").glob("*/recheck*.md"))
+    for report in reports:
         match = FRONTMATTER.match(read(report))
         if not match:
             warn(f"{report.name}: отчёт старого формата без frontmatter")
@@ -239,7 +217,6 @@ def main() -> int:
     for path in documents():
         check_duplicate_blocks(path)
     check_rubric_copies()
-    check_duplicate_configs()
     check_report_rubrics()
     if "--global" in sys.argv[1:]:
         check_global_copies()

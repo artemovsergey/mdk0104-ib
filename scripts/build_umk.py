@@ -2,7 +2,7 @@
 """Собирает УМК из готовых материалов курса.
 
 Запуск из корня репозитория предмета:
-    python3 scripts/build_umk.py            # dist/umk/umk.md + .docx + .pdf
+    python3 scripts/build_umk.py            # dist/umk/umk.md + .docx
     python3 scripts/build_umk.py --md-only  # только Markdown
 
 Состав — по Положению об УМК (раздел 7): титульный лист, нормативно-правовое
@@ -28,10 +28,24 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "dist" / "umk"
+ASSESSMENT_FILE = "docs/assessment/intermediate-attestation.md"
+ENTRY_CONTROL_FILE = "docs/assessment/entry-control.md"
+MILESTONE_CONTROL_FILE = "docs/assessment/milestone-control.md"
 PAGEBREAK = "<!-- PAGEBREAK -->"
 PAGEBREAK_OPENXML = (
     "```{=openxml}\n"
     '<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n'
+    "```\n"
+)
+TOC_OPENXML = (
+    "```{=openxml}\n"
+    '<w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr>'
+    "<w:r><w:t>Содержание</w:t></w:r></w:p>\n"
+    '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+    '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r>'
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+    "<w:r><w:t>Обновите поле оглавления (F9), чтобы увидеть содержание.</w:t></w:r>"
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>\n'
     "```\n"
 )
 
@@ -116,6 +130,20 @@ def course_code() -> str:
     course = data.get("course") or data
     return str(course.get("code", ""))
 
+
+def specialty_name() -> str:
+    """Название специальности берётся из утверждённой РП, а не придумывается."""
+    match = re.search(r"Специальность\s+\S+\s+«([^»]+)»", text("syllabus/rp.md"))
+    return match.group(1) if match else ""
+
+
+def teacher_short(full: str) -> str:
+    parts = full.split()
+    if len(parts) < 2:
+        return full
+    return parts[0] + " " + " ".join(part[0] + "." for part in parts[1:])
+
+
 def title_page() -> str:
     data = load("course.yaml")
     course = data.get("course") or data
@@ -123,13 +151,17 @@ def title_page() -> str:
     if not tpl:
         print("ERROR: нет templates/titlepage.md", file=sys.stderr)
         sys.exit(1)
+    year = str(course.get("year", ""))
     values = {
         "code": course.get("code", ""),
         "title": course.get("title", ""),
         "specialty": course.get("specialty", ""),
+        "specialty_title": specialty_name(),
         "group": course.get("group", ""),
         "teacher": course.get("teacher", ""),
-        "year": course.get("year", ""),
+        "teacher_short": teacher_short(str(course.get("teacher", ""))),
+        "year": year,
+        "year_start": year.split("/")[0],
     }
     page = tpl
     for key, value in values.items():
@@ -182,8 +214,29 @@ def materials_block(plan: dict) -> tuple[str, list[str], list[str]]:
     return "".join(parts), included, skipped
 
 
+def section_body(body: str, pattern: str) -> str | None:
+    """Возвращает раздел без его заголовка: заголовок с id добавляет сборка."""
+    chunk = re.search(pattern, body, re.S | re.M)
+    if not chunk:
+        return None
+    return re.sub(r"\A##[^\n]*\n+", "", chunk.group(0))
+
+
+def control_section(title: str, rel: str) -> str:
+    """Раздел оценочных средств из отдельного документа."""
+    parts = [f"## {title}\n\n"]
+    body = drop_first_h1(strip_frontmatter(text(rel)))
+    if body.strip():
+        parts.append(shift_headings(body, 1) + "\n\n")
+    else:
+        print(f"WARN: нет {rel} — материалы «{title}» не включены",
+              file=sys.stderr)
+    return "".join(parts)
+
+
 def assessment_block(plan: dict) -> str:
     parts = ["# Оценочные средства контроля обучения\n", PAGEBREAK + "\n"]
+    parts.append(control_section("Входной контроль", ENTRY_CONTROL_FILE))
     parts.append(
         "## Текущий контроль\n\n"
         "Средства текущего контроля — приёмочные критерии практических занятий\n"
@@ -197,24 +250,64 @@ def assessment_block(plan: dict) -> str:
             if not rel or not (ROOT / rel).exists() or frontmatter_planned(rel):
                 continue
             body = text(rel)
-            chunk = re.search(r"^## Варианты заданий.*?(?=^## |\Z)", body, re.S | re.M)
-            if chunk:
+            variants = section_body(body, r"^## Варианты заданий.*?(?=^## |\Z)")
+            if variants:
                 parts.append(f"### Варианты заданий: {lesson.get('id')}\n\n")
-                parts.append(shift_headings(retarget_assets(chunk.group(0), ROOT / rel), 1) + "\n\n")
-            crit = re.search(r"^## Критерии оценки.*?(?=^## |\Z)", body, re.S | re.M)
-            if crit:
+                parts.append(shift_headings(retarget_assets(variants, ROOT / rel), 1) + "\n\n")
+            criteria = section_body(body, r"^## Критерии оценки.*?(?=^## |\Z)")
+            if criteria:
                 parts.append(f"### Критерии оценки: {lesson.get('id')}\n\n")
-                parts.append(shift_headings(crit.group(0), 1) + "\n\n")
-    parts.append(
-        "## Промежуточная аттестация\n\n"
-        "Комплект КОС промежуточной аттестации в этот выпуск не входит: он\n"
-        "собирается после того, как написаны все занятия раздела.\n\n"
-    )
+                parts.append(shift_headings(criteria, 1) + "\n\n")
+    parts.append(control_section("Рубежный контроль", MILESTONE_CONTROL_FILE))
+    parts.append("## Промежуточная аттестация\n\n")
+    assessment = drop_first_h1(strip_frontmatter(text(ASSESSMENT_FILE)))
+    if assessment.strip():
+        parts.append(shift_headings(assessment, 1) + "\n\n")
+    else:
+        print(f"WARN: нет {ASSESSMENT_FILE} — материалы промежуточной аттестации не включены",
+              file=sys.stderr)
+    return "".join(parts)
+
+
+def sources_block() -> str:
+    """Источники: явный список sources, иначе библиографические lists."""
+    data = load("syllabus/sources.yml")
+    sources = data.get("sources") or []
+    if sources:
+        parts = ["| Источник | Ссылка | Дата обращения |\n|---|---|---|\n"]
+        for item in sources:
+            parts.append(
+                f"| {item.get('title', '')} | {item.get('url', '')} "
+                f"| {item.get('accessed', '')} |\n"
+            )
+        return "".join(parts)
+
+    labels = [
+        ("main", "Основная литература"),
+        ("additional", "Дополнительная литература"),
+        ("internet", "Интернет-ресурсы"),
+    ]
+    lists = data.get("lists") or {}
+    parts: list[str] = []
+    for key, label in labels:
+        items = lists.get(key) or []
+        if not items:
+            continue
+        parts.append(f"### {label}\n\n")
+        for item in items:
+            if isinstance(item, dict):
+                title = item.get("title", "")
+                url = item.get("url", "")
+                parts.append(f"- {title}" + (f" — {url}" if url else "") + "\n")
+            else:
+                parts.append(f"- {item}\n")
+        parts.append("\n")
+    if not parts:
+        parts.append("Источники в `syllabus/sources.yml` не заданы.\n")
     return "".join(parts)
 
 
 def appendix_block(included: list[str], skipped: list[str]) -> str:
-    sources = load("syllabus/sources.yml").get("sources") or []
     normative = load("syllabus/normative.yml").get("documents") or []
     outcomes = load("syllabus/outcomes.yml").get("outcomes") or []
 
@@ -222,14 +315,16 @@ def appendix_block(included: list[str], skipped: list[str]) -> str:
     parts.append(f"Вошло в УМК: {len(included)}.\n\n")
     for line in included:
         parts.append(f"- {line}\n")
+    parts.append(f"\nНе вошло: {len(skipped)}.\n\n")
     if skipped:
-        parts.append(f"\nНе вошло: {len(skipped)}.\n\n")
         for line in skipped:
             parts.append(f"- {line}\n")
         parts.append(
             "\nЗанятия из списка «не вошло» есть в плане и КТП, но материал по ним\n"
             "ещё не написан. В УМК они попадут после прохождения ворот этапа 4.\n"
         )
+    else:
+        parts.append("Все занятия плана вошли в УМК.\n")
 
     parts.append("\n## Приложение 2. Планируемые результаты\n\n")
     parts.append("| Код | Результат |\n|---|---|\n")
@@ -242,11 +337,7 @@ def appendix_block(included: list[str], skipped: list[str]) -> str:
         parts.append(f"| {item.get('title', '')} | `{item.get('file', '')}` |\n")
 
     parts.append("\n## Приложение 4. Источники\n\n")
-    parts.append("| Источник | Ссылка | Дата обращения |\n|---|---|---|\n")
-    for item in sources:
-        parts.append(
-            f"| {item.get('title', '')} | {item.get('url', '')} | {item.get('accessed', '')} |\n"
-        )
+    parts.append(sources_block())
     return "".join(parts)
 
 
@@ -258,12 +349,52 @@ def report(included: list[str], skipped: list[str], out_md: Path) -> int:
     return 0
 
 
+def postprocess_docx(docx: Path) -> None:
+    """Доводит DOCX до требований Word: рамки таблиц и уровни заголовков."""
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    document = Document(str(docx))
+    for table in document.tables:
+        tbl_pr = table._tbl.tblPr
+        for old in tbl_pr.findall(qn("w:tblBorders")):
+            tbl_pr.remove(old)
+        borders = OxmlElement("w:tblBorders")
+        for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+            element = OxmlElement(f"w:{edge}")
+            element.set(qn("w:val"), "single")
+            element.set(qn("w:sz"), "4")
+            element.set(qn("w:space"), "0")
+            element.set(qn("w:color"), "000000")
+            borders.append(element)
+        for tag in ("w:tblLayout", "w:tblCellMar", "w:tblLook"):
+            successor = tbl_pr.find(qn(tag))
+            if successor is not None:
+                successor.addprevious(borders)
+                break
+        else:
+            tbl_pr.append(borders)
+
+    for level in range(1, 6):
+        style = next((item for item in document.styles
+                      if item.style_id == f"Heading{level}"), None)
+        if style is None:
+            continue
+        p_pr = style.element.get_or_add_pPr()
+        if p_pr.find(qn("w:outlineLvl")) is None:
+            outline = OxmlElement("w:outlineLvl")
+            outline.set(qn("w:val"), str(level - 1))
+            p_pr.append(outline)
+    document.save(str(docx))
+
+
 def to_docx(md: Path) -> Path | None:
     docx = md.with_suffix(".docx")
-    ref = ROOT / "templates" / "rp-pm.docx"
-    title = f"{course_code()} — УМК"
-    cmd = ["pandoc", md.name, "-f", "markdown", "-t", "docx", "-o", docx.name,
-           "--toc", "--toc-depth=2", "--metadata", f"title={title}"]
+    ref = ROOT / "templates" / "umk-reference.docx"
+    if not ref.exists():
+        ref = ROOT / "templates" / "rp-pm.docx"
+    cmd = ["pandoc", md.name, "-f", "markdown", "-t", "docx", "-o", docx.name]
     if ref.exists():
         cmd += ["--reference-doc", str(ref)]
     if not shutil.which("pandoc"):
@@ -293,7 +424,8 @@ def main() -> int:
         return 1
 
     materials, included, skipped = materials_block(plan)
-    parts = [title_page(), normative_block(), materials,
+    toc = TOC_OPENXML + "\n" + PAGEBREAK + "\n"
+    parts = [title_page(), toc, normative_block(), materials,
              assessment_block(plan), appendix_block(included, skipped)]
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -312,6 +444,7 @@ def main() -> int:
     docx = to_docx(prepared)
     if docx:
         docx.replace(OUT_DIR / "umk.docx")
+        postprocess_docx(OUT_DIR / "umk.docx")
         print(f"DOCX: {(OUT_DIR / 'umk.docx').relative_to(ROOT)}")
         print("PDF:  печатает scripts/build_site.py из HTML (Chrome), не LibreOffice")
     prepared.unlink(missing_ok=True)

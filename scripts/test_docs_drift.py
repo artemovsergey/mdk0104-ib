@@ -47,26 +47,23 @@ class DriftTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_pointer_file_is_not_drift(self) -> None:
-        (self.root / "docs" / "model-profiles.yml").write_text(
-            "# Канон — `.agents/model-profiles.yml`\n", encoding="utf-8"
+    def test_report_in_id_directory_checks_rubric_version(self) -> None:
+        rubric = self.root / ".agents" / "skills" / "_shared" / "rubrics" / "material-lecture.md"
+        rubric.parent.mkdir(parents=True)
+        rubric.write_text(
+            "---\nrubric: material-lecture\nversion: 1\n---\n\n# Рубрика\n",
+            encoding="utf-8",
         )
-        (self.root / ".agents" / "model-profiles.yml").write_text(
-            "profiles:\n  now:\n    roles:\n      '*': model/x\n", encoding="utf-8"
-        )
-        result = self.run_gate()
-        self.assertEqual(result.returncode, 0, result.stdout)
-
-    def test_diverged_config_fails(self) -> None:
-        (self.root / "docs" / "model-profiles.yml").write_text(
-            "profiles:\n  old:\n    roles:\n      '*': model/y\n", encoding="utf-8"
-        )
-        (self.root / ".agents" / "model-profiles.yml").write_text(
-            "profiles:\n  now:\n    roles:\n      '*': model/x\n", encoding="utf-8"
+        report = self.root / "docs" / "reviews" / "1-l1" / "review.md"
+        report.parent.mkdir(parents=True)
+        report.write_text(
+            "---\nobject: course/chapter-01/lecture-01.md\n"
+            "rubric: material-lecture@0\n---\n\nРубрика: material-lecture@0\n",
+            encoding="utf-8",
         )
         result = self.run_gate()
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("расходятся", result.stdout)
+        self.assertIn("устаревшему стандарту", result.stdout)
 
 
 if __name__ == "__main__":

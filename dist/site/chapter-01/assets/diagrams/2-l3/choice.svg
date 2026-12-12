@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="390"
+     viewBox="0 0 1000 390" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Наследование, интерфейс и композиция решают разные задачи</title>
+  <desc id="desc">Наследование выражает отношение «является», интерфейс —
+    «умеет», композиция — «содержит и делегирует».</desc>
+
+  <rect width="1000" height="390" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="24" y="42" font-size="22" font-weight="700" fill="#0F2740">
+      Три инструмента — три разных вопроса
+    </text>
+
+    <!-- Наследование -->
+    <rect x="30" y="74" width="300" height="230" rx="12"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="180" y="108" font-size="19" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Наследование</text>
+    <text x="180" y="136" font-size="16" text-anchor="middle"
+          fill="#14B8A6">«является»</text>
+    <text x="52" y="172" font-size="15" fill="#0F2740">
+      PrintedBook : LibraryItem
+    </text>
+    <text x="52" y="202" font-size="15" fill="#0F2740">
+      Общее состояние и методы
+    </text>
+    <text x="52" y="232" font-size="15" fill="#0F2740">
+      Одна ось развития
+    </text>
+    <text x="52" y="272" font-size="14" fill="#F59E0B">
+      Минус: жёсткая связь
+    </text>
+
+    <!-- Интерфейс -->
+    <rect x="350" y="74" width="300" height="230" rx="12"
+          fill="#14B8A6" fill-opacity="0.12" stroke="#14B8A6"
+          stroke-width="2"/>
+    <text x="500" y="108" font-size="19" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Интерфейс</text>
+    <text x="500" y="136" font-size="16" text-anchor="middle"
+          fill="#14B8A6">«умеет»</text>
+    <text x="372" y="172" font-size="15" fill="#0F2740">
+      EmailNotifier : INotifier
+    </text>
+    <text x="372" y="202" font-size="15" fill="#0F2740">
+      Контракт без состояния
+    </text>
+    <text x="372" y="232" font-size="15" fill="#0F2740">
+      Можно реализовать много
+    </text>
+    <text x="372" y="272" font-size="14" fill="#64748B">
+      Кто угодно может «уметь»
+    </text>
+
+    <!-- Композиция -->
+    <rect x="670" y="74" width="300" height="230" rx="12"
+          fill="#F59E0B" fill-opacity="0.14" stroke="#F59E0B"
+          stroke-width="2"/>
+    <text x="820" y="108" font-size="19" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Композиция</text>
+    <text x="820" y="136" font-size="16" text-anchor="middle"
+          fill="#14B8A6">«содержит»</text>
+    <text x="692" y="172" font-size="15" fill="#0F2740">
+      LoanService содержит INotifier
+    </text>
+    <text x="692" y="202" font-size="15" fill="#0F2740">
+      Поведение из частей
+    </text>
+    <text x="692" y="232" font-size="15" fill="#0F2740">
+      Легко заменить деталь
+    </text>
+    <text x="692" y="272" font-size="14" fill="#64748B">
+      Гибче наследования
+    </text>
+
+    <text x="24" y="352" font-size="15" fill="#64748B">
+      Начинайте с композиции. Наследование берите, когда отношение
+      «является» устойчиво.
+    </text>
+  </g>
+</svg>

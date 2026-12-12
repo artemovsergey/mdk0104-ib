@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Консольный калькулятор</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="самостоятельная-работа-1.-консольный-калькулятор">Самостоятельная работа 1. Консольный калькулятор</h1>
+<p><strong>Тема:</strong> повторение основ C#: типы, преобразования, ветвления, циклы, методы и обработка ошибок в одном небольшом приложении.</p>
+<p><strong>Аудитория:</strong> группа ИБ-243, специальность 09.02.07 «Информационные системы и программирование», 3 курс.</p>
+<p><strong>Время:</strong> 2 часа (120 минут): 15 минут на план, 75 минут на реализацию, 20 минут на тесты и отчёт, 10 минут на самопроверку.</p>
+<p><strong>Пререквизиты:</strong> лекция 1 «Основы C# и .NET, типы данных», лекция 2 «Условные выражения, циклы и структуры данных», практические работы 1 и 2.</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Написать консольный калькулятор по техническому заданию и проверить его тестами. Работа формирует три результата:</p>
+<ul>
+<li><strong>ПК 1.2</strong> «Разрабатывать программные модули в соответствии с техническим заданием»: вы читаете ТЗ, выделяете из него функции и доводите модуль до работающего состояния.</li>
+<li><strong>ОК 03</strong> «Планировать и реализовывать собственное профессиональное и личностное развитие, предпринимательскую деятельность в профессиональной сфере, использовать знания по правовой и финансовой грамотности в различных жизненных ситуациях»: вы сами раскладываете два часа на этапы, оцениваете результат и разбираетесь, где ошиблись.</li>
+<li><strong>ОК 08</strong> «Использовать средства физической культуры для сохранения и укрепления здоровья в процессе профессиональной деятельности и поддержания необходимого уровня физической подготовленности»: два часа за экраном без перерыва снижают внимание. В плане работы предусмотрите перерыв и короткую разминку, а в отчёте отметьте, как организовали рабочее время.</li>
+</ul>
+<p>В результате вы:</p>
+<ul>
+<li>прочитаете ТЗ и превратите его в список операций и правил;</li>
+<li>разделите ввод, вычисления и вывод на отдельные методы;</li>
+<li>сделаете так, чтобы плохой ввод не ронял программу;</li>
+<li>напишете тесты на операции и прогоните их;</li>
+<li>соберёте проект без предупреждений.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>К концу занятия в репозитории лежит папка <code>selfwork-01</code> с решением из двух проектов: консольного приложения и тестов.</p>
+<pre class="text"><code>selfwork-01/
+├── Calculator.slnx
+├── README.md
+├── src/Calculator/
+│   ├── Calculator.csproj
+│   ├── Input.cs
+│   ├── Operations.cs
+│   └── Program.cs
+└── tests/Calculator.Tests/
+    ├── Calculator.Tests.csproj
+    └── OperationsTests.cs</code></pre>
+<p><code>dotnet test</code> показывает шесть зелёных тестов, а <code>dotnet run</code> открывает меню, выполняет операцию, повторяет её по запросу и выходит по пункту 0.</p>
+<p>Эталон в <code>solutions/selfwork-01/</code> собран по варианту 4: <code>+ - * /</code>, корень и история. У остальных бригад меняется только набор дополнительных операций, общий каркас остаётся тем же.</p>
+<figure>
+<img src="assets/diagrams/1-s1/structure.svg" alt="Состав проекта: Program.cs вызывает Input.cs и Operations.cs, тесты проверяют Operations.cs" />
+<figcaption aria-hidden="true">Состав проекта: Program.cs вызывает Input.cs и Operations.cs, тесты проверяют Operations.cs</figcaption>
+</figure>
+<p><em>Рисунок 1. Три файла приложения и отдельный проект тестов.</em></p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p>Здесь не будет новых конструкций: работа собирает то, что уже разобрано на лекциях. Из лекции 1 нужны значимые и ссылочные типы, <code>double</code> и <code>decimal</code>, разбор строк через <code>TryParse</code>, переполнение и <code>Nullable&lt;T&gt;</code>. Из лекции 2 нужны <code>if</code>/<code>else if</code>, <code>switch</code> и <code>switch</code>-выражение, циклы <code>while</code> и <code>do-while</code>, <code>foreach</code>, <code>List&lt;T&gt;</code> и <code>Dictionary&lt;TKey, TValue&gt;</code>.</p>
+<p>Для калькулятора важны три договорённости. Первая: пользователь вводит текст, а не число, поэтому любое чтение числа заканчивается проверкой. Вторая: у операции бывает два исхода, успех и понятная ошибка, и ошибка не должна превращаться в падение. Третья: вычисление отделено от ввода и вывода, иначе его нельзя проверить тестом.</p>
+<p>Если что-то из этого забылось, вернитесь к разделам 3–7 лекции 1 и разделам 1–7 лекции 2, а не ищите новую теорию.</p>
+<h2 id="постановка-задачи">Постановка задачи</h2>
+<p>Вы делаете калькулятор для учебной лаборатории. Техническое задание короткое, но в нём есть все решения, которые придётся принять.</p>
+<ol type="1">
+<li>Программа показывает меню с пронумерованными операциями.</li>
+<li>Пользователь выбирает пункт и вводит одно или два числа.</li>
+<li>Программа печатает результат операции.</li>
+<li>Деление на ноль не роняет программу: она объясняет ошибку и возвращается в меню.</li>
+<li>Некорректный ввод числа не роняет программу: она объясняет, что не так, и просит ввести число снова.</li>
+<li>После операции можно выполнить следующую, не перезапуская программу.</li>
+<li>Пункт «История» печатает последние пять операций.</li>
+<li>Пункт 0 завершает работу.</li>
+</ol>
+<p>Обязательный минимум операций: сложение, вычитание, умножение и деление. Остальные операции зависят от варианта бригады (см. раздел «Варианты заданий»).</p>
+<figure>
+<img src="assets/diagrams/1-s1/menu-loop.svg" alt="Цикл меню: после операции управление возвращается к меню, пункт 0 выходит из программы" />
+<figcaption aria-hidden="true">Цикл меню: после операции управление возвращается к меню, пункт 0 выходит из программы</figcaption>
+</figure>
+<p><em>Рисунок 2. Один цикл обслуживает все операции, история и выход идут отдельными ветками.</em></p>
+<h2 id="требования-к-реализации">Требования к реализации</h2>
+<ol type="1">
+<li><strong>Операции — отдельные методы.</strong> Каждая операция живёт в <code>Operations.cs</code> и не печатает в консоль. Метод получает числа и возвращает результат.</li>
+<li><strong>Меню — цикл.</strong> <code>while (true)</code> показывает меню, <code>break</code> выходит из него, а <code>continue</code> переходит к следующему ходу.</li>
+<li><strong>Выбор операции — <code>switch</code>.</strong> Можно оператором или <code>switch</code>-выражением, но все пункты меню должны быть покрыты, включая ветку по умолчанию.</li>
+<li><strong>Ввод чисел проверяется.</strong> <code>double.TryParse</code> для чисел и <code>int.TryParse</code> для пункта меню. <code>Parse</code> на пользовательском вводе не используется.</li>
+<li><strong>Ошибки объясняются словами.</strong> «Ошибка: деление на ноль невозможно» лучше, чем «Invalid operation», и лучше, чем молчаливый 0.</li>
+<li><strong>Исключения не заменяют проверку.</strong> Проблему, которую можно предвидеть (ноль, отрицательный корень, буква вместо числа), проверяют условием. Блок <code>try</code>/<code>catch</code> остаётся страховкой на непредвиденное.</li>
+<li><strong>Культура указана явно.</strong> Для разбора ввода и печати чисел используйте <code>CultureInfo</code> осознанно: в русской культуре дробная часть отделяется запятой, в инвариантной — точкой.</li>
+<li><strong>Код собран без предупреждений.</strong> Предупреждение компилятора — это ошибка, которую вы пока не прочитали.</li>
+</ol>
+<figure>
+<img src="assets/diagrams/1-s1/input-validation.svg" alt="Проверка числа: TryParse возвращает bool, а при ошибке ввод повторяется" />
+<figcaption aria-hidden="true">Проверка числа: TryParse возвращает bool, а при ошибке ввод повторяется</figcaption>
+</figure>
+<p><em>Рисунок 3. Ветка ошибки возвращает пользователя к вводу, а не завершает программу.</em></p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<p>Ниже этапы работы, а не готовый текст программы. Решения внутри этапа принимаете вы. В <code>solutions/selfwork-01/</code> лежит один из возможных вариантов, сверяться с ним лучше после своего прогона, а не вместо него.</p>
+<h3 id="шаг-1.-спланируйте-операции-и-их-контракт">Шаг 1. Спланируйте операции и их контракт</h3>
+<p><strong>Зачем.</strong> Пока правила записаны словами, ошибку в проектировании видно бесплатно. В коде она стоит часа отладки.</p>
+<p><strong>Что сделать.</strong> Заполните в <code>README.md</code> таблицу для каждой операции варианта: вход, успешный результат, сообщение об ошибке.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Операция</th>
+<th>Вход</th>
+<th>Успех</th>
+<th>Ошибка</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Деление</td>
+<td>два числа</td>
+<td>частное</td>
+<td>второе число равно 0</td>
+</tr>
+<tr class="even">
+<td>Корень</td>
+<td>одно число</td>
+<td>корень</td>
+<td>число отрицательное</td>
+</tr>
+<tr class="odd">
+<td>История</td>
+<td>нет</td>
+<td>последние 5 строк</td>
+<td>история пуста</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Ожидаемый результат.</strong> В таблице нет ячеек «как-нибудь» и «потом решу»: для каждой операции записан хотя бы один плохой ввод.</p>
+<p><strong>Проверка.</strong> Прочитайте таблицу вслух и попробуйте назвать ввод, на котором операция упадёт. Если такой ввод приходит в голову, строки ещё не хватает.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> план лежит в README.md и проверяется чтением.</p>
+</blockquote>
+<h3 id="шаг-2.-создайте-решение-приложение-и-тестовый-проект">Шаг 2. Создайте решение, приложение и тестовый проект</h3>
+<p><strong>Зачем.</strong> Тестовый проект подключается к приложению ссылкой и видит его методы. Без ссылки <code>dotnet test</code> не найдёт класс <code>Operations</code>.</p>
+<p><strong>Выполните.</strong> Из папки <code>selfwork-01</code>:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Calculator</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-o</span> src/Calculator <span class="at">-n</span> Calculator</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-o</span> tests/Calculator.Tests <span class="at">-n</span> Calculator.Tests</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Calculator.slnx add src/Calculator/Calculator.csproj</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Calculator.slnx add tests/Calculator.Tests/Calculator.Tests.csproj</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Calculator.Tests reference src/Calculator/Calculator.csproj</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Calculator.slnx</span></code></pre></div>
+<p>Шаблон тестов создаёт <code>tests/Calculator.Tests/UnitTest1.cs</code> — удалите его. В PowerShell: <code>Remove-Item tests/Calculator.Tests/UnitTest1.cs</code>; в cmd: <code>del tests\Calculator.Tests\UnitTest1.cs</code>; в Git Bash или WSL: <code>rm tests/Calculator.Tests/UnitTest1.cs</code>.</p>
+<p><strong>Ожидаемый результат.</strong> Шаблоны создают файлы, а сборка заканчивается сообщением <code>Build succeeded.</code> без ошибок и предупреждений.</p>
+<p><strong>Проверка.</strong> Код возврата последней команды равен 0. Команды <code>dotnet</code> одинаково работают в PowerShell, cmd и bash; отличаются только удаление файла и пути с обратным слэшем. Если шаблон создал <code>Calculator.sln</code> вместо <code>Calculator.slnx</code>, подставляйте это имя во все команды.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> вывод сборки совпадает с шагом 2 практики 1.</p>
+</blockquote>
+<h3 id="шаг-3.-реализуйте-чтение-чисел-через-tryparse">Шаг 3. Реализуйте чтение чисел через TryParse</h3>
+<p><strong>Зачем.</strong> Ввод пользователя всегда может быть пустым, нечисловым или с запятой вместо точки. Одна функция чтения убирает эти случаи из остального кода.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Calculator/Input.cs</code>:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Globalization</span><span class="op">;</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Calculator<span class="op">;</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> Input</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">double</span> <span class="fu">ReadNumber</span><span class="op">(</span><span class="dt">string</span> prompt<span class="op">)</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>        <span class="kw">while</span> <span class="op">(</span><span class="kw">true</span><span class="op">)</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>            Console<span class="op">.</span><span class="fu">Write</span><span class="op">(</span>prompt<span class="op">);</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>            <span class="dt">string</span><span class="op">?</span> text <span class="op">=</span> Console<span class="op">.</span><span class="fu">ReadLine</span><span class="op">();</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(</span>text <span class="kw">is</span> <span class="kw">null</span><span class="op">)</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>                <span class="kw">return</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>            <span class="dt">string</span> normalized <span class="op">=</span> text<span class="op">.</span><span class="fu">Trim</span><span class="op">().</span><span class="fu">Replace</span><span class="op">(</span><span class="ch">&#39;,&#39;</span><span class="op">,</span> <span class="ch">&#39;.&#39;</span><span class="op">);</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(</span><span class="dt">double</span><span class="op">.</span><span class="fu">TryParse</span><span class="op">(</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>                    normalized<span class="op">,</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>                    NumberStyles<span class="op">.</span><span class="fu">Float</span><span class="op">,</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>                    CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">,</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>                    <span class="kw">out</span> <span class="dt">double</span> value<span class="op">))</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>                <span class="kw">return</span> value<span class="op">;</span></span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>            Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Это не число. Пример: 12,5 или -3&quot;</span><span class="op">);</span></span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый результат.</strong> <code>ReadNumber</code> возвращает число только после успешного разбора, иначе печатает подсказку и повторяет запрос.</p>
+<p><strong>Проверка.</strong> Временно вызовите <code>Input.ReadNumber("Число: ")</code> из <code>Program.cs</code>, запустите программу и введите <code>abc</code>, <code>12,5</code>, <code>-3</code>. Первый ввод повторяется, два других принимаются.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> поведение видно по строкам приглашения в консоли.</p>
+</blockquote>
+<h3 id="шаг-4.-разложите-операции-по-методам">Шаг 4. Разложите операции по методам</h3>
+<p><strong>Зачем.</strong> Чистая функция без консоли проверяется тестом за одну строку. Метод, который печатает и считает одновременно, тестировать неудобно.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Calculator/Operations.cs</code> и начните с простых операций:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Calculator<span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> Operations</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">double</span> <span class="fu">Add</span><span class="op">(</span><span class="dt">double</span> left<span class="op">,</span> <span class="dt">double</span> right<span class="op">)</span> <span class="op">=&gt;</span> left <span class="op">+</span> right<span class="op">;</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">double</span> <span class="fu">Subtract</span><span class="op">(</span><span class="dt">double</span> left<span class="op">,</span> <span class="dt">double</span> right<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>        left <span class="op">-</span> right<span class="op">;</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">double</span> <span class="fu">Multiply</span><span class="op">(</span><span class="dt">double</span> left<span class="op">,</span> <span class="dt">double</span> right<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>        left <span class="op">*</span> right<span class="op">;</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый результат.</strong> Три метода компилируются и не обращаются к <code>Console</code>.</p>
+<p><strong>Проверка.</strong> <code>dotnet build</code> проходит. Поиск по файлу не находит <code>Console</code>: это и есть признак отделённой логики.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> результат шага — компилируемый файл, а не экран.</p>
+</blockquote>
+<h3 id="шаг-5.-соберите-меню-и-switch">Шаг 5. Соберите меню и switch</h3>
+<p><strong>Зачем.</strong> Меню связывает ввод, операцию и вывод. Пока эта связь написана в одном месте, добавить пункт легко.</p>
+<p><strong>Выполните.</strong> Начните <code>src/Calculator/Program.cs</code> так:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Globalization</span><span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Calculator<span class="op">;</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>CultureInfo<span class="op">.</span><span class="fu">CurrentCulture</span> <span class="op">=</span> CultureInfo<span class="op">.</span><span class="fu">GetCultureInfo</span><span class="op">(</span><span class="st">&quot;ru-RU&quot;</span><span class="op">);</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> history <span class="op">=</span> <span class="kw">new</span> List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;();</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="kw">while</span> <span class="op">(</span><span class="kw">true</span><span class="op">)</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="fu">PrintMenu</span><span class="op">();</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> choice <span class="op">=</span> Input<span class="op">.</span><span class="fu">ReadMenuChoice</span><span class="op">(</span><span class="dv">0</span><span class="op">,</span> <span class="dv">8</span><span class="op">);</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>choice <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>        Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;До встречи!&quot;</span><span class="op">);</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">break</span><span class="op">;</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>choice <span class="op">==</span> <span class="dv">8</span><span class="op">)</span></span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>        <span class="fu">PrintHistory</span><span class="op">(</span>history<span class="op">);</span></span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>        <span class="kw">continue</span><span class="op">;</span></span>
+<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">double</span> left <span class="op">=</span> Input<span class="op">.</span><span class="fu">ReadNumber</span><span class="op">(</span><span class="st">&quot;Первое число: &quot;</span><span class="op">);</span></span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>    <span class="dt">double</span> right <span class="op">=</span> Input<span class="op">.</span><span class="fu">ReadNumber</span><span class="op">(</span><span class="st">&quot;Второе число: &quot;</span><span class="op">);</span></span>
+<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> line <span class="op">=</span> choice <span class="kw">switch</span></span>
+<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>        <span class="dv">1</span> <span class="op">=&gt;</span> $<span class="st">&quot;{left} + {right} = {Operations.Add(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a>        <span class="dv">2</span> <span class="op">=&gt;</span> $<span class="st">&quot;{left} - {right} = {Operations.Subtract(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a>        <span class="dv">3</span> <span class="op">=&gt;</span> $<span class="st">&quot;{left} * {right} = {Operations.Multiply(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>        _ <span class="op">=&gt;</span> <span class="st">&quot;Неизвестная операция&quot;</span><span class="op">,</span></span>
+<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>line<span class="op">);</span></span>
+<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a>    history<span class="op">.</span><span class="fu">Add</span><span class="op">(</span>line<span class="op">);</span></span>
+<span id="cb5-38"><a href="#cb5-38" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb5-39"><a href="#cb5-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-40"><a href="#cb5-40" aria-hidden="true" tabindex="-1"></a><span class="kw">static</span> <span class="dt">void</span> <span class="fu">PrintMenu</span><span class="op">()</span></span>
+<span id="cb5-41"><a href="#cb5-41" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-42"><a href="#cb5-42" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb5-43"><a href="#cb5-43" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;=== Консольный калькулятор ===&quot;</span><span class="op">);</span></span>
+<span id="cb5-44"><a href="#cb5-44" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;1. Сложение&quot;</span><span class="op">);</span></span>
+<span id="cb5-45"><a href="#cb5-45" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;2. Вычитание&quot;</span><span class="op">);</span></span>
+<span id="cb5-46"><a href="#cb5-46" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;3. Умножение&quot;</span><span class="op">);</span></span>
+<span id="cb5-47"><a href="#cb5-47" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;4. Деление&quot;</span><span class="op">);</span></span>
+<span id="cb5-48"><a href="#cb5-48" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;5. Остаток&quot;</span><span class="op">);</span></span>
+<span id="cb5-49"><a href="#cb5-49" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;6. Степень&quot;</span><span class="op">);</span></span>
+<span id="cb5-50"><a href="#cb5-50" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;7. Корень&quot;</span><span class="op">);</span></span>
+<span id="cb5-51"><a href="#cb5-51" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;8. История&quot;</span><span class="op">);</span></span>
+<span id="cb5-52"><a href="#cb5-52" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;0. Выход&quot;</span><span class="op">);</span></span>
+<span id="cb5-53"><a href="#cb5-53" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb5-54"><a href="#cb5-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-55"><a href="#cb5-55" aria-hidden="true" tabindex="-1"></a><span class="kw">static</span> <span class="dt">void</span> <span class="fu">PrintHistory</span><span class="op">(</span>List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> history<span class="op">)</span></span>
+<span id="cb5-56"><a href="#cb5-56" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-57"><a href="#cb5-57" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>history<span class="op">.</span><span class="fu">Count</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb5-58"><a href="#cb5-58" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-59"><a href="#cb5-59" aria-hidden="true" tabindex="-1"></a>        Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;История пуста.&quot;</span><span class="op">);</span></span>
+<span id="cb5-60"><a href="#cb5-60" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span><span class="op">;</span></span>
+<span id="cb5-61"><a href="#cb5-61" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-62"><a href="#cb5-62" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-63"><a href="#cb5-63" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Последние операции:&quot;</span><span class="op">);</span></span>
+<span id="cb5-64"><a href="#cb5-64" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> start <span class="op">=</span> Math<span class="op">.</span><span class="fu">Max</span><span class="op">(</span><span class="dv">0</span><span class="op">,</span> history<span class="op">.</span><span class="fu">Count</span> <span class="op">-</span> <span class="dv">5</span><span class="op">);</span></span>
+<span id="cb5-65"><a href="#cb5-65" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> start<span class="op">;</span> i <span class="op">&lt;</span> history<span class="op">.</span><span class="fu">Count</span><span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb5-66"><a href="#cb5-66" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-67"><a href="#cb5-67" aria-hidden="true" tabindex="-1"></a>        Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;  {history[i]}&quot;</span><span class="op">);</span></span>
+<span id="cb5-68"><a href="#cb5-68" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-69"><a href="#cb5-69" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>В меню показаны все три дополнительные операции, чтобы был виден шаблон: у вашей бригады останутся только её пункты, лишние строки меню и ветки <code>switch</code> удалите. Метод <code>ReadMenuChoice</code> добавьте в <code>Input.cs</code> сами: он читает пункт через <code>int.TryParse</code> и повторяет запрос, пока число не попадёт в диапазон. Пункты 5–7 подключите на следующем шаге; для операции с одним числом второе число не запрашивайте.</p>
+<p><code>PrintHistory</code> обходится без LINQ: <code>Math.Max(0, history.Count - 5)</code> даёт индекс, с которого начинаются последние пять записей, а цикл <code>for</code> печатает их по порядку.</p>
+<p><strong>Ожидаемый результат.</strong> Программа показывает меню, складывает два числа и возвращается к меню.</p>
+<p><strong>Проверка.</strong> Запустите <code>dotnet run --project src/Calculator</code>, выберите <code>1</code>, введите <code>2</code> и <code>3</code>. На экране <code>2 + 3 = 5</code>, затем снова меню.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> сеанс работы показан текстом в разделе ниже.</p>
+</blockquote>
+<h3 id="шаг-6.-обработайте-деление-на-ноль-и-крайние-случаи">Шаг 6. Обработайте деление на ноль и крайние случаи</h3>
+<p><strong>Зачем.</strong> <code>10 / 0</code> для <code>double</code> даёт бесконечность, а не исключение, и бесконечность легко принять за результат. Лучше вернуть явный отказ.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>Operations.cs</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">bool</span> <span class="fu">TryDivide</span><span class="op">(</span><span class="dt">double</span> left<span class="op">,</span> <span class="dt">double</span> right<span class="op">,</span> <span class="kw">out</span> <span class="dt">double</span> result<span class="op">)</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>right <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>        result <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    result <span class="op">=</span> left <span class="op">/</span> right<span class="op">;</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">double</span> <span class="fu">Remainder</span><span class="op">(</span><span class="dt">double</span> left<span class="op">,</span> <span class="dt">double</span> right<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>    left <span class="op">%</span> right<span class="op">;</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">double</span> <span class="fu">Power</span><span class="op">(</span><span class="dt">double</span> value<span class="op">,</span> <span class="dt">double</span> exponent<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>    Math<span class="op">.</span><span class="fu">Pow</span><span class="op">(</span>value<span class="op">,</span> exponent<span class="op">);</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">bool</span> <span class="fu">TrySquareRoot</span><span class="op">(</span><span class="dt">double</span> value<span class="op">,</span> <span class="kw">out</span> <span class="dt">double</span> result<span class="op">)</span></span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>value <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a>        result <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-27"><a href="#cb6-27" aria-hidden="true" tabindex="-1"></a>    result <span class="op">=</span> Math<span class="op">.</span><span class="fu">Sqrt</span><span class="op">(</span>value<span class="op">);</span></span>
+<span id="cb6-28"><a href="#cb6-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb6-29"><a href="#cb6-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><code>Remainder</code>, <code>Power</code> и <code>TrySquareRoot</code> добавляйте только те, что есть в вашем варианте: лишние методы в сдаче не нужны.</p>
+<p>Операцию с одним числом обработайте до чтения чисел для остальных операций. В примере корень стоит под пунктом 7; если в вашем меню другой номер, замените <code>7</code>.</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">if</span> <span class="op">(</span>choice <span class="op">==</span> <span class="dv">7</span><span class="op">)</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">double</span> value <span class="op">=</span> Input<span class="op">.</span><span class="fu">ReadNumber</span><span class="op">(</span><span class="st">&quot;Число: &quot;</span><span class="op">);</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> rootLine <span class="op">=</span> Operations<span class="op">.</span><span class="fu">TrySquareRoot</span><span class="op">(</span>value<span class="op">,</span> <span class="kw">out</span> <span class="dt">double</span> root<span class="op">)</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">?</span> $<span class="st">&quot;√{value} = {root}&quot;</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="st">&quot;Ошибка: корень из отрицательного числа&quot;</span><span class="op">;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>rootLine<span class="op">);</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>    history<span class="op">.</span><span class="fu">Add</span><span class="op">(</span>rootLine<span class="op">);</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">continue</span><span class="op">;</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Остальные операции подключите в <code>switch</code>:</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> line <span class="op">=</span> choice <span class="kw">switch</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="dv">1</span> <span class="op">=&gt;</span> $<span class="st">&quot;{left} + {right} = {Operations.Add(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="dv">2</span> <span class="op">=&gt;</span> $<span class="st">&quot;{left} - {right} = {Operations.Subtract(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    <span class="dv">3</span> <span class="op">=&gt;</span> $<span class="st">&quot;{left} * {right} = {Operations.Multiply(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>    <span class="dv">4</span> <span class="op">=&gt;</span> Operations<span class="op">.</span><span class="fu">TryDivide</span><span class="op">(</span>left<span class="op">,</span> right<span class="op">,</span> <span class="kw">out</span> <span class="dt">double</span> quotient<span class="op">)</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">?</span> $<span class="st">&quot;{left} / {right} = {quotient}&quot;</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="st">&quot;Ошибка: деление на ноль невозможно&quot;</span><span class="op">,</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>    <span class="dv">5</span> <span class="op">=&gt;</span> right <span class="op">==</span> <span class="dv">0</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">?</span> <span class="st">&quot;Ошибка: остаток от деления на ноль&quot;</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> $<span class="st">&quot;{left} % {right} = {Operations.Remainder(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>    <span class="dv">6</span> <span class="op">=&gt;</span> $<span class="st">&quot;{left} ^ {right} = {Operations.Power(left, right)}&quot;</span><span class="op">,</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>    _ <span class="op">=&gt;</span> <span class="st">&quot;Неизвестная операция&quot;</span><span class="op">,</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p><strong>Ожидаемый результат.</strong> Деление на ноль, остаток от деления на ноль и корень из отрицательного числа печатают сообщение, а программа продолжает работу.</p>
+<p><strong>Проверка.</strong> Введите <code>10</code>, <code>0</code> для деления; <code>-4</code> для корня; <code>10</code>, <code>0</code> для остатка. После каждого сообщения меню появляется снова.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> сообщения короткие и приведены в тексте.</p>
+</blockquote>
+<h3 id="шаг-7.-добавьте-повтор-операций-и-историю">Шаг 7. Добавьте повтор операций и историю</h3>
+<p><strong>Зачем.</strong> Повтор — это не отдельная команда, а свойство цикла: после операции управление возвращается к началу. История показывает, что список переживает итерации.</p>
+<p><strong>Выполните.</strong> Убедитесь, что <code>history</code> объявлен до цикла, а <code>history.Add(line)</code> вызывается после каждой успешной операции. В пункте 8 выведите последние пять записей циклом по индексам, как в <code>PrintHistory</code> из шага 5. Пустой список встречайте сообщением «История пуста.».</p>
+<p><strong>Ожидаемый результат.</strong> Две операции подряд видны в истории, а пункт 0 завершает программу.</p>
+<p><strong>Проверка.</strong> Выполните <code>2 + 3</code>, затем <code>4 * 5</code>, выберите <code>8</code>. В истории две строки: <code>2 + 3 = 5</code> и <code>4 * 5 = 20</code>.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> проверка сводится к двум строкам истории.</p>
+</blockquote>
+<h3 id="шаг-8.-напишите-тесты-и-прогоните-проверки">Шаг 8. Напишите тесты и прогоните проверки</h3>
+<p><strong>Зачем.</strong> Тест фиксирует договорённость: <code>TryDivide</code> отказывает при нуле, а не возвращает бесконечность. Через месяц этот тест напомнит правило без чтения кода.</p>
+<p><strong>Выполните.</strong> Замените <code>UnitTest1.cs</code> на <code>OperationsTests.cs</code>:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Calculator<span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Xunit<span class="op">;</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Calculator<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> OperationsTests</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Theory<span class="op">]</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="dv">2</span><span class="op">,</span> <span class="dv">3</span><span class="op">,</span> <span class="dv">5</span><span class="op">)]</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(-</span><span class="dv">2</span><span class="op">,</span> <span class="dv">3</span><span class="op">,</span> <span class="dv">1</span><span class="op">)]</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="fl">0.5</span><span class="op">,</span> <span class="fl">0.25</span><span class="op">,</span> <span class="fl">0.75</span><span class="op">)]</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Add_SkladyvaetChisla</span><span class="op">(</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>        <span class="dt">double</span> left<span class="op">,</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>        <span class="dt">double</span> right<span class="op">,</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>        <span class="dt">double</span> expected<span class="op">)</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>expected<span class="op">,</span> Operations<span class="op">.</span><span class="fu">Add</span><span class="op">(</span>left<span class="op">,</span> right<span class="op">),</span> <span class="dv">10</span><span class="op">);</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">TryDivide_DelitNaNenulevoe</span><span class="op">()</span></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>Operations<span class="op">.</span><span class="fu">TryDivide</span><span class="op">(</span><span class="dv">7</span><span class="op">,</span> <span class="dv">2</span><span class="op">,</span> <span class="kw">out</span> <span class="dt">double</span> result<span class="op">));</span></span>
+<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="fl">3.5</span><span class="op">,</span> result<span class="op">,</span> <span class="dv">10</span><span class="op">);</span></span>
+<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">TryDivide_OtkazyvaetPriNule</span><span class="op">()</span></span>
+<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>Operations<span class="op">.</span><span class="fu">TryDivide</span><span class="op">(</span><span class="dv">7</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="kw">out</span> _<span class="op">));</span></span>
+<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">TrySquareRoot_OtkazyvaetPriOtricatelnom</span><span class="op">()</span></span>
+<span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>Operations<span class="op">.</span><span class="fu">TrySquareRoot</span><span class="op">(-</span><span class="dv">1</span><span class="op">,</span> <span class="kw">out</span> _<span class="op">));</span></span>
+<span id="cb9-37"><a href="#cb9-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-38"><a href="#cb9-38" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Если корня в вашем варианте нет, замените тест корня тестом своей операции: тестов должно быть не меньше шести.</p>
+<p>Запустите:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Calculator.slnx</span></code></pre></div>
+<p><strong>Ожидаемый результат.</strong></p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     6, Skipped:     0, Total:     6</code></pre>
+<p><strong>Проверка.</strong> Все шесть тестов зелёные. Сломайте <code>TryDivide</code> (уберите проверку нуля), прогоните тесты ещё раз и верните код: красный тест доказывает, что он действительно проверяет правило.</p>
+<blockquote>
+<p><strong>Скриншот отсутствует:</strong> строка итога тестов приведена выше целиком.</p>
+</blockquote>
+<h2 id="пример-интерфейса-и-выполнения">Пример интерфейса и выполнения</h2>
+<p>Так выглядит сеанс: сложение <code>2 + 3</code>, затем выход. В интерактивном терминале ответ печатается после приглашения, а здесь ввод подан заранее, поэтому приглашения и ответы идут в одной строке. В меню примера показаны все три дополнительные операции; у эталона варианта 4 из них только корень.</p>
+<pre class="text"><code>=== Консольный калькулятор ===
+1. Сложение
+2. Вычитание
+3. Умножение
+4. Деление
+5. Остаток
+6. Степень
+7. Корень
+8. История
+0. Выход
+Выберите пункт: Первое число: Второе число: 2 + 3 = 5
+
+=== Консольный калькулятор ===
+1. Сложение
+2. Вычитание
+3. Умножение
+4. Деление
+5. Остаток
+6. Степень
+7. Корень
+8. История
+0. Выход
+Выберите пункт: До встречи!</code></pre>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Общий контракт одинаков для всех бригад: меню, проверка ввода, повтор операций, история последних пяти строк и выход по 0. Базовая часть меню у всех одна: <code>+ - * /</code>, история и выход; пункты 5–7 занимают операции варианта. Бригада получает свой набор операций и одну дополнительную функцию. Номер строки таблицы совпадает с номером бригады.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Набор операций и дополнительная функция</th>
+<th>Приёмочный критерий</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>+ - * /</code>, история последних 5 операций</td>
+<td><code>2 + 3 = 5</code>; <code>10 / 0</code> даёт ошибку; обе строки видны в истории</td>
+<td>Учебный калькулятор</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td><code>+ - * / %</code>, остаток</td>
+<td><code>10 % 3 = 1</code>; <code>10 % 0</code> даёт ошибку</td>
+<td>Бухгалтерия</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td><code>+ - * / ^</code>, степень</td>
+<td><code>2 ^ 10 = 1024</code>; <code>(-2) ^ 3 = -8</code></td>
+<td>Инженерный расчёт</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td><code>+ - * /</code>, корень</td>
+<td><code>√16 = 4</code>; <code>√-1</code> даёт ошибку</td>
+<td>Геометрия</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td><code>+ - * /</code>, память <code>M+</code>, <code>M-</code>, <code>MR</code>, <code>MC</code></td>
+<td><code>2 * 3 = 6</code>, <code>M+</code>; <code>5 - 1 = 4</code>, <code>MR</code> показывает 6</td>
+<td>Карманный калькулятор</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td><code>+ - * /</code>, процент от числа</td>
+<td>15 % от 200 равно 30</td>
+<td>Магазин</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td><code>+ - * /</code>, среднее нескольких чисел</td>
+<td>среднее <code>2</code>, <code>4</code>, <code>9</code> равно 5</td>
+<td>Журнал оценок</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td><code>+ - * /</code>, минимум и максимум</td>
+<td><code>min(3, 8) = 3</code>; <code>max(3, 8) = 8</code></td>
+<td>Сравнение цен</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td><code>+ - * /</code>, НОД двух целых</td>
+<td><code>НОД(12, 18) = 6</code>; <code>НОД(0, 5) = 5</code></td>
+<td>Учебная задача</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td><code>+ - * /</code>, факториал</td>
+<td><code>5! = 120</code>; <code>(-3)!</code> даёт ошибку; <code>20!</code> помещается в <code>long</code>, <code>21!</code> уже нет</td>
+<td>Комбинаторика</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td><code>+ - * /</code>, перевод градусов</td>
+<td><code>0 °C = 32 °F</code>; <code>100 °C = 212 °F</code></td>
+<td>Прогноз погоды</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td><code>+ - * /</code>, простые проценты по вкладу</td>
+<td>10000 под 8 % на 2 года дают 11600</td>
+<td>Финансы</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td><code>+ - * /</code>, скидка и итоговая цена</td>
+<td>1500 со скидкой 20 % дают 1200</td>
+<td>Магазин</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td><code>+ - * /</code>, индекс массы тела</td>
+<td>70 кг и 1,75 м дают 22,86</td>
+<td>Медицина</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td><code>+ - * /</code>, история с записью в файл</td>
+<td>после двух операций в <code>history.txt</code> две строки</td>
+<td>Учёт операций</td>
+</tr>
+</tbody>
+</table>
+<p>Приёмочный критерий проверяется руками через меню и, где возможно, тестом.</p>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Сборка решения без ошибок и предупреждений</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Меню, повтор операции и выход по 0 работают</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Числа и пункт меню читаются через <code>TryParse</code>, плохой ввод не роняет программу</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<td>Все операции варианта реализованы отдельными методами через <code>switch</code></td>
+<td>15</td>
+</tr>
+<tr class="odd">
+<td>Деление на ноль и крайние случаи объясняются словами</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>История или дополнительная функция варианта работает</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Не меньше шести тестов, <code>dotnet test</code> зелёный</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<td>Код читается: имена, отсутствие дублей, нет закомментированных блоков</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<td>Контрольные вопросы отвечены, отчёт сдан</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Работа соответствует варианту бригады и сдана в срок</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Почему для ввода чисел выбран <code>TryParse</code>, а не <code>Parse</code>?</li>
+<li>Что вернёт <code>double.TryParse("3,14", CultureInfo.InvariantCulture,    out double value)</code> и почему?</li>
+<li>Почему деление на ноль оформлено методом <code>TryDivide</code>, а не <code>catch    (DivideByZeroException)</code>?</li>
+<li>Чем <code>switch</code>-выражение отличается от оператора <code>switch</code>?</li>
+<li>Зачем операции вынесены в <code>Operations.cs</code>, а меню осталось в <code>Program.cs</code>?</li>
+<li>Как завершается цикл <code>while (true)</code> и что делает <code>continue</code> в пункте 8?</li>
+<li>Почему <code>double</code> подходит для учебного калькулятора, но не для денег?</li>
+</ol>
+<p><strong>Ответы.</strong></p>
+<ol type="1">
+<li><code>Parse</code> бросает исключение на плохой строке, и без обработки программа падает. <code>TryParse</code> возвращает <code>false</code> и оставляет значение по умолчанию, поэтому ввод можно переспросить в цикле.</li>
+<li>Вернёт <code>true</code> и число 314. В инвариантной культуре запятая считается разделителем групп разрядов, а не дробной части. Ошибки формата нет, просто число понято иначе.</li>
+<li>Ноль — предвиденный случай, а не сбой. Проверка условием дешевле исключения и явно видна читателю. Исключение оставляют на непредвиденное.</li>
+<li>Выражение возвращает значение и записывается короче, оператор выполняет ветки и требует <code>break</code>. У выражения без ветки <code>_</code> компилятор предупредит (CS8509), а во время выполнения будет <code>SwitchExpressionException</code>.</li>
+<li>У чистых операций нет зависимости от консоли, поэтому их проверяет тест. Меню и вывод меняются чаще, их тестируют руками. Разделение позволяет переписать интерфейс, не трогая арифметику.</li>
+<li>Цикл завершается <code>break</code> в ветке пункта 0. В ветке истории <code>continue</code> пропускает ввод чисел и возвращает управление к началу цикла.</li>
+<li><code>double</code> хранит двоичное приближение, и <code>0.1 + 0.2</code> не равно <code>0.3</code>. Для денег берут <code>decimal</code>: он хранит десятичные дроби точно, хотя работает медленнее.</li>
+</ol>
+<h2 id="что-приложить-к-сдаче">Что приложить к сдаче</h2>
+<ul>
+<li>Папку <code>selfwork-01</code> с <code>src/</code>, <code>tests/</code> и <code>Calculator.slnx</code>.</li>
+<li><code>README.md</code> с кратким отчётом: номер варианта, список операций, команда запуска, итог <code>dotnet test</code>, две-три трудности и время на каждый этап.</li>
+<li>Коммит с осмысленным сообщением и его хеш.</li>
+<li>Не прикладывайте <code>bin/</code>, <code>obj/</code>, архивы и чужие решения: они не нужны.</li>
+</ul>
+<p>Отчёт не длиннее одной страницы. Если работа сдана позже срока, укажите причину и что уже успели сделать.</p>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>Лекция 1 «Основы C# и .NET, типы данных»: <code>course/chapter-01/lecture-01.md</code>.</li>
+<li>Лекция 2 «Условные выражения, циклы и структуры данных»: <code>course/chapter-01/lecture-02.md</code>.</li>
+<li>Практическая работа 1: <code>course/chapter-01/practice-01.md</code>.</li>
+<li>Практическая работа 2: <code>course/chapter-01/practice-02.md</code>.</li>
+<li>Эталон: <code>solutions/selfwork-01/</code>.</li>
+<li>Документация: https://learn.microsoft.com/dotnet/.</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

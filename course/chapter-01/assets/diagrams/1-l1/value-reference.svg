@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400"
+     viewBox="0 0 1000 400" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Значимые и ссылочные типы при присваивании</title>
+  <desc id="desc">Значимый тип копирует значение: изменение b не меняет a.
+    Ссылочный тип копирует ссылку: first и second указывают на один массив.</desc>
+
+  <rect width="1000" height="400" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif" fill="#0F2740">
+    <text x="20" y="42" font-size="22" font-weight="700">
+      Что копируется при присваивании
+    </text>
+
+    <!-- Значимый тип -->
+    <text x="20" y="88" font-size="17" font-weight="700">
+      Значимый тип: int
+    </text>
+    <text x="20" y="112" font-size="14" fill="#64748B">
+      int a = 10; int b = a; b = 20;
+    </text>
+
+    <rect x="20" y="130" width="120" height="56" rx="8"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="80" y="156" font-size="15" text-anchor="middle">a</text>
+    <text x="80" y="176" font-size="16" font-weight="700"
+          text-anchor="middle">10</text>
+
+    <rect x="170" y="130" width="120" height="56" rx="8"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="230" y="156" font-size="15" text-anchor="middle">b</text>
+    <text x="230" y="176" font-size="16" font-weight="700"
+          text-anchor="middle">20</text>
+
+    <text x="320" y="164" font-size="14" fill="#64748B">
+      b получил копию, поэтому a остался равен 10.
+    </text>
+
+    <!-- Ссылочный тип -->
+    <text x="20" y="248" font-size="17" font-weight="700">
+      Ссылочный тип: массив
+    </text>
+    <text x="20" y="272" font-size="14" fill="#64748B">
+      int[] second = first; second[0] = 99;
+    </text>
+
+    <rect x="20" y="290" width="120" height="50" rx="8"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="80" y="321" font-size="15" text-anchor="middle">first</text>
+
+    <rect x="20" y="350" width="120" height="40" rx="8"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="80" y="376" font-size="15" text-anchor="middle">second</text>
+
+    <rect x="320" y="300" width="240" height="70" rx="10"
+          fill="#14B8A6" fill-opacity="0.15" stroke="#14B8A6"
+          stroke-width="2"/>
+    <text x="440" y="330" font-size="15" text-anchor="middle"
+          fill="#64748B">массив в управляемой куче</text>
+    <text x="440" y="354" font-size="17" font-weight="700"
+          text-anchor="middle">[ 99 | 2 | 3 ]</text>
+
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#14B8A6"/>
+      </marker>
+    </defs>
+    <g stroke="#14B8A6" stroke-width="3" marker-end="url(#arrow)"
+       fill="none">
+      <path d="M 140 315 L 314 330"/>
+      <path d="M 140 370 L 314 345"/>
+    </g>
+
+    <text x="600" y="340" font-size="14" fill="#64748B">
+      Обе переменные ссылаются на один объект,
+    </text>
+    <text x="600" y="362" font-size="14" fill="#64748B">
+      поэтому изменение видно через любую из них.
+    </text>
+  </g>
+</svg>

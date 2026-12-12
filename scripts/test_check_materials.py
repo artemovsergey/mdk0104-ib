@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -59,14 +60,29 @@ def lecture_text(extra: str = '') -> str:
     return ''.join(parts)
 
 
-def practice_text(extra_steps: str = '', variants: str | None = None) -> str:
+def short_lecture_text() -> str:
+    parts = [lesson_front('lecture', 1, 'presentation: presentations/chapter-01/presentation-01.md\n')]
+    parts.append('# Короткая лекция\n\n**Цель лекции:** показать минимальный материал.\n\n')
+    parts.append('## План лекции\n\n1. Первый пункт.\n2. Второй пункт.\n3. Третий пункт.\n\n')
+    for section in range(1, 5):
+        parts.append(
+            f'## {section}. Раздел номер {section}\n\n'
+            f'Короткое объяснение раздела {section}: модуль проверяет ввод и возвращает результат.\n\n'
+        )
+    parts.append('## Контрольные вопросы\n\n')
+    parts += [f'{i}. Вопрос номер {i}?\n' for i in range(1, 6)]
+    parts.append('\n```csharp\nint value = 5;\nConsole.WriteLine(value);\n```\n')
+    return ''.join(parts)
+
+
+def practice_text(extra_steps: str = '', variants: str | None = None, steps: int = 5) -> str:
     parts = [lesson_front('practice', 1, '')]
     parts.append('# Практическая работа 1. Проверка контракта\n\n## Цель работы\n\nСобрать модуль.\n\n')
     parts.append('## Теоретическая часть\n\n')
     for index in range(1, 6):
         parts.append(paragraph(100 + index) + '\n\n')
     parts.append('## Пошаговая реализация\n\n')
-    for step in range(1, 6):
+    for step in range(1, steps + 1):
         parts.append(
             f'### Шаг {step}. Собрать и запустить эталон номер {step}\n\n'
             f'**Зачем:** проверить сценарий номер {step} и увидеть, что делает '
@@ -148,6 +164,23 @@ class GateTest(unittest.TestCase):
         code, output = self.run_gate()
         self.assertEqual(0, code, output)
 
+    def test_short_lecture_is_warning_not_error(self) -> None:
+        path = self.root / 'course/chapter-01/lecture-01.md'
+        path.write_text(short_lecture_text(), encoding='utf-8')
+        code, output = self.run_gate()
+        self.assertEqual(0, code, output)
+        self.assertIn('WARNING', output)
+        self.assertIn('лекция короче', output)
+
+    def test_practice_with_ten_steps_fails(self) -> None:
+        for step in range(6, 11):
+            (self.root / f'assets/screenshots/1-p1/step0{step}.png').write_text('x', encoding='utf-8')
+        path = self.root / 'course/chapter-01/practice-01.md'
+        path.write_text(practice_text(steps=10), encoding='utf-8')
+        code, output = self.run_gate()
+        self.assertEqual(1, code, output)
+        self.assertIn('шагов 10', output)
+
     def test_duplicate_paragraph_fails(self) -> None:
         path = self.root / 'course/chapter-01/lecture-01.md'
         text = path.read_text(encoding='utf-8')
@@ -189,6 +222,18 @@ class GateTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn('нет блока', output)
 
+    def test_presentation_fallback_is_next_to_lecture(self) -> None:
+        spec = importlib.util.spec_from_file_location("materials_under_test", GATE)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["materials_under_test"] = module
+        spec.loader.exec_module(module)
+        path = module.presentation_path(
+            self.root, {"file": "course/chapter-01/lecture-01.md"}
+        )
+        self.assertEqual(
+            self.root / "course/chapter-01/presentation-01.md", path
+        )
+
     def test_presentation_without_notes_fails(self) -> None:
         path = self.root / 'presentations/chapter-01/presentation-01.md'
         text = path.read_text(encoding='utf-8')
@@ -214,6 +259,22 @@ class GateTest(unittest.TestCase):
         code, output = self.run_gate()
         self.assertEqual(1, code)
         self.assertIn('нет ни одной схемы', output)
+
+    def test_presentation_built_dir_requires_board(self) -> None:
+        built = self.root / 'presentations/built/1-l1'
+        built.mkdir(parents=True)
+        (built / 'board.excalidraw').write_text('{}', encoding='utf-8')
+        code, output = self.run_gate()
+        self.assertEqual(0, code, output)
+
+    def test_presentation_built_dir_without_board_fails(self) -> None:
+        built = self.root / 'presentations/built/1-l1'
+        built.mkdir(parents=True)
+        (built / 'index.html').write_text('<html></html>', encoding='utf-8')
+        (built / 'course.pdf').write_bytes(b'%PDF-' + b'x' * 20000)
+        code, output = self.run_gate()
+        self.assertEqual(1, code)
+        self.assertIn('board.excalidraw', output)
 
     def test_bureaucratic_prose_warns(self) -> None:
         path = self.root / 'course/chapter-01/practice-01.md'

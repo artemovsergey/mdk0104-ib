@@ -21,8 +21,15 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import pipeline as pipeline_state  # noqa: E402
+
+ROOT = SCRIPTS.parent
 SITE = ROOT / "dist" / "site"
+SOLUTIONS = ROOT / "solutions"
 CSS = """\
 :root {
   --navy: #0f2740; --accent: #14b8a6; --ink: #1f2d3d;
@@ -65,6 +72,10 @@ figcaption, em.caption { color: var(--muted); font-size: .88rem; }
 .status.reviewed { background: #e8f7f4; color: #0f766e; }
 .status.ready { background: #e6f4ea; color: #1b6b34; }
 .status.draft { background: #fdf2e3; color: #8a5a12; }
+.status.unverified { background: #fff7e6; color: #92400e; }
+.status.rejected { background: #fde8e8; color: #991b1b; }
+.status.stale { background: #fef3c7; color: #92400e; }
+.status.awaiting-student { background: #e0e7ff; color: #3730a3; }
 footer.site { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
   color: var(--muted); font-size: .85rem; }
 """
@@ -105,9 +116,17 @@ PAGE = """\
 </html>
 """
 
-ASSET_MAP = {
-    "../../course/chapter-01/assets/": "chapter-01/assets/",
-}
+def asset_map() -> dict[str, str]:
+    """Вложения всех глав: страницы сайта лежат в одном каталоге chapter-01."""
+    mapping: dict[str, str] = {}
+    for chapter in sorted((ROOT / "course").glob("chapter-*")):
+        if (chapter / "assets").is_dir():
+            mapping[f"../../course/{chapter.name}/assets/"] = "chapter-01/assets/"
+    return mapping
+
+
+ASSET_MAP = asset_map()
+SKIP_DIRS = {"bin", "obj", ".git", "node_modules", "TestResults"}
 
 MD_HREF = re.compile(r'(href=")(?!https?://|#|mailto:)([^"]+?)\.md(#[^"]*)?"')
 
@@ -145,25 +164,80 @@ def rewrite_assets(html: str) -> str:
     return html
 
 
+def rewrite_links(html: str, root_prefix: str) -> str:
+    """Ведёт ссылки на эталоны и материалы внутрь опубликованного сайта."""
+    html = html.replace("../../solutions/", f"{root_prefix}solutions/")
+    html = re.sub(
+        r'href="\.\./\.\./course/chapter-\d+/([^"/]+)\.md"',
+        rf'href="{root_prefix}chapter-01/\1.html"',
+        html,
+    )
+    return html
+
+
 def copy_assets() -> int:
     copied = 0
+    cleared: set[str] = set()
     for src, dst in ASSET_MAP.items():
         src_dir = (SITE / src).resolve()
         dst_dir = SITE / dst
         if not src_dir.exists():
             continue
-        if dst_dir.exists():
+        if dst not in cleared and dst_dir.exists():
             shutil.rmtree(dst_dir)
-        shutil.copytree(src_dir, dst_dir)
-        copied += len(list(dst_dir.rglob("*")))
+        cleared.add(dst)
+        shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
+        copied += len(list(src_dir.rglob("*")))
+    return copied
+
+
+def write_solution_index(path: Path) -> None:
+    """Индекс каталога эталона: без него ссылка на каталог на сайте даст 404."""
+    files = sorted(item for item in path.rglob("*") if item.is_file())
+    rows = "\n".join(
+        f'<li><a href="{item.relative_to(path).as_posix()}">'
+        f"{item.relative_to(path).as_posix()}</a></li>"
+        for item in files
+    )
+    page = (
+        "<!DOCTYPE html>\n<html lang=\"ru\">\n<head><meta charset=\"utf-8\">"
+        f"<title>Эталон {path.name}</title></head>\n<body>\n"
+        f"<h1>Эталон решения {path.name}</h1>\n"
+        "<p>Файлы эталона из каталога <code>solutions/"
+        f"{path.name}</code> репозитория курса.</p>\n<ul>\n{rows}\n</ul>\n"
+        "</body>\n</html>\n"
+    )
+    (path / "index.html").write_text(page, encoding="utf-8")
+
+
+def copy_solutions() -> int:
+    """Копирует исходники эталонов в сайт: ссылки на них должны работать."""
+    if not SOLUTIONS.exists():
+        return 0
+    target = SITE / "solutions"
+    if target.exists():
+        shutil.rmtree(target)
+    copied = 0
+    for item in SOLUTIONS.rglob("*"):
+        rel = item.relative_to(SOLUTIONS)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        dst = target / rel
+        if item.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, dst)
+            copied += 1
+    for folder in sorted(item for item in target.iterdir() if item.is_dir()):
+        write_solution_index(folder)
     return copied
 
 
 def copy_built_presentations() -> int:
     """Кладёт собранные презентации рядом с сайтом.
 
-    PDF и доска Excalidraw — основные форматы; HTML-колода остаётся
-    экспериментальной и копируется вместе с ними, но в индексе не ссылается.
+    Собранные доски Excalidraw копируются рядом с сайтом.
     """
     source = ROOT / "presentations" / "built"
     if not source.exists():
@@ -197,16 +271,16 @@ def write_page(rel: str, title: str, body: str, meta: dict, root: str) -> None:
     path.write_text(page, encoding="utf-8")
 
 
-def lesson_state(lid: str, file: str, planned: bool) -> str:
-    if planned or not file or not (ROOT / file).exists():
-        return "planned"
-    stem = Path(file).stem
-    if not (ROOT / "docs" / f"{stem}-review.md").exists():
-        return "draft"
+def lesson_state(lid: str, file: str, kind: str = "", planned: bool = False) -> str:
+    """Статус из pipeline.py, чтобы сайт не расходился с оркестратором."""
+    pipeline_state.ROOT = ROOT
     umk = ROOT / "dist" / "umk" / "umk.md"
-    if umk.exists() and lid in umk.read_text(encoding="utf-8", errors="ignore"):
-        return "ready"
-    return "reviewed"
+    umk_text = umk.read_text(encoding="utf-8", errors="ignore") if umk.exists() else ""
+    exists = bool(file) and (ROOT / file).exists()
+    state, _ = pipeline_state.lesson_state(
+        lid, file, kind, planned, exists, umk_text
+    )
+    return state
 
 
 def index_page(plan: dict, meta: dict) -> str:
@@ -216,7 +290,9 @@ def index_page(plan: dict, meta: dict) -> str:
         for lesson in section.get("lessons") or []:
             lid = str(lesson.get("id", ""))
             file = str(lesson.get("file") or "")
-            state = lesson_state(lid, file, bool(lesson.get("planned", True)))
+            state = lesson_state(
+                lid, file, str(lesson.get("kind", "")), bool(lesson.get("planned", True))
+            )
             label = {"lecture": "Лекция", "practice": "Практика", "selfstudy": "СР"}.get(
                 str(lesson.get("kind")), "Занятие")
             if state == "planned":
@@ -270,6 +346,10 @@ def index_page(plan: dict, meta: dict) -> str:
 </table>
 <p>Статусы: <span class="status planned">planned</span> — материала нет,
 <span class="status draft">draft</span> — написан, не проверен,
+<span class="status unverified">unverified</span> — отчёт не привязан к версии,
+<span class="status rejected">rejected</span> — вердикт «нет»,
+<span class="status stale">stale</span> — материал изменился после проверки,
+<span class="status awaiting-student">awaiting-student</span> — практика ждёт прогона,
 <span class="status reviewed">reviewed</span> — проверен методистом,
 <span class="status ready">ready</span> — вошёл в собранный УМК.</p>
 """
@@ -289,7 +369,7 @@ def material_page(md_rel: str, title: str, meta: dict, root: str) -> str:
         lambda match: f'{match.group(1)}{match.group(2)}.html{match.group(3) or ""}"',
         body,
     )
-    return body
+    return rewrite_links(body, "../")
 
 
 PRESENTATION_ASSET = re.compile(r'(src="|\]\()assets/')
@@ -314,7 +394,7 @@ def umk_page(meta: dict, root: str) -> str | None:
         return None
     text = umk_md.read_text(encoding="utf-8").replace("<!-- PAGEBREAK -->", "")
     html = rewrite_assets(pandoc(text, umk_md))
-    return html
+    return rewrite_links(html, "")
 
 
 def print_pdf(html_rel: str, pdf_rel: str) -> Path | None:
@@ -359,7 +439,9 @@ def main() -> int:
         for lesson in section.get("lessons") or []:
             lid = str(lesson.get("id", ""))
             file = str(lesson.get("file") or "")
-            if lesson_state(lid, file, bool(lesson.get("planned", True))) == "planned":
+            if lesson_state(
+                lid, file, str(lesson.get("kind", "")), bool(lesson.get("planned", True))
+            ) == "planned":
                 continue
             stem = Path(file).stem
             body = material_page(file, lessons_title(lesson), meta, "../")
@@ -381,9 +463,10 @@ def main() -> int:
         print("WARN: dist/umk/umk.md нет — страница УМК не собрана", file=sys.stderr)
 
     assets = copy_assets()
+    solutions = copy_solutions()
     decks = copy_built_presentations()
     print(f"Сайт: dist/site; страниц {pages + 1}, файлов вложений {assets}, "
-          f"презентаций {decks}")
+          f"файлов эталонов {solutions}, презентаций {decks}")
 
     if args.no_pdf:
         return 0
@@ -395,7 +478,9 @@ def main() -> int:
         for lesson in section.get("lessons") or []:
             file = str(lesson.get("file") or "")
             lid = str(lesson.get("id", ""))
-            if lesson_state(lid, file, bool(lesson.get("planned", True))) == "planned":
+            if lesson_state(
+                lid, file, str(lesson.get("kind", "")), bool(lesson.get("planned", True))
+            ) == "planned":
                 continue
             stem = Path(file).stem
             pdf = print_pdf(f"chapter-01/{stem}.html", f"dist/pdf/{stem}.pdf")

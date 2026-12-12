@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Разработка REST API</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-17.-разработка-rest-api">Практическая работа 17. Разработка REST API</h1>
+<p><strong>Тема:</strong> ASP.NET Core Minimal API: маршруты, HTTP-методы, коды состояния, контракты DTO, валидация, OpenAPI и интеграционные тесты.</p>
+<p><strong>Аудитория:</strong> ИБ-243, специальность 09.02.07 «Информационные системы и программирование».</p>
+<p><strong>Время:</strong> 2 часа.</p>
+<p><strong>Пререквизиты:</strong> лекция «Entity Framework Core. ORM для C#» (занятие 14, <code>lecture-05.md</code>) и практические работы 15 и 16 (<code>practice-09.md</code>, <code>practice-10.md</code>). Основы C#, ООП, потоков и async из глав 1-3 считаются пройденными: здесь мы их только используем.</p>
+<p><strong>Инструменты:</strong> .NET SDK 10.0, ASP.NET Core 10.0, EF Core 10.0.0 (пакеты <code>Microsoft.EntityFrameworkCore.Sqlite</code> и <code>Microsoft.EntityFrameworkCore.Design</code>), SQLite 3.45 или новее, <code>dotnet-ef</code> 10.0.0, xUnit 2.9.3, <code>Microsoft.AspNetCore.Mvc.Testing</code> 10.0.0, браузер или <code>curl</code>.</p>
+<p><strong>Вариант:</strong> номер варианта равен номеру бригады. Если бригад больше пятнадцати, берётся <code>((номер бригады - 1) mod 15) + 1</code>. Если номер бригады неизвестен или работу выполняет один студент, вариант равен <code>((номер в журнале - 1) mod 15) + 1</code>: номера 1-15 дают сам номер, 16 - вариант 1, 17 - вариант 2 и так далее. Таблица вариантов - в разделе «Варианты заданий».</p>
+<p>Установка инструментов:</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># dotnet-ef той же версии, что пакеты EF Core</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> tool install <span class="at">--global</span> dotnet-ef <span class="at">--version</span> 10.0.0</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="co"># если инструмент уже установлен</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> tool update <span class="at">--global</span> dotnet-ef <span class="at">--version</span> 10.0.0</span></code></pre></div>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># sqlite3 в Linux (Debian/Ubuntu)</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> apt install sqlite3</span></code></pre></div>
+<div class="sourceCode" id="cb3"><pre class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># sqlite3 в Windows</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>winget install SQLite<span class="op">.</span><span class="fu">SQLite</span></span></code></pre></div>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Научиться проектировать и реализовывать REST API на ASP.NET Core Minimal API: описывать ресурсы и маршруты, выбирать HTTP-методы и коды состояния, отделять контракт API от модели базы данных, проверять входные данные, публиковать контракт в OpenAPI и закреплять поведение интеграционными тестами. Работа формирует ПК 1.2 (разработка программного модуля по техническому заданию) и ОК 04 (работа в коллективе: вариант закрепляется за бригадой).</p>
+<p>В результате вы:</p>
+<ul>
+<li>создадите решение с Minimal API и тестовым проектом xUnit;</li>
+<li>опишете сущность <code>Book</code>, контракты <code>BookDto</code>, <code>CreateBookRequest</code> и <code>UpdateBookRequest</code> и контекст <code>LibraryContext</code> на SQLite;</li>
+<li>проведёте миграцию и заполните таблицу начальными данными;</li>
+<li>реализуете <code>GET</code> списка и одной книги с кодом 404 для отсутствующей;</li>
+<li>реализуете <code>POST</code> с валидацией, кодом 201 и заголовком <code>Location</code>;</li>
+<li>реализуете <code>PUT</code> и <code>DELETE</code> с кодами 204 и 404;</li>
+<li>сгруппируете маршруты через <code>MapGroup</code> и увидите контракт в OpenAPI;</li>
+<li>напишете интеграционные тесты через <code>WebApplicationFactory</code> и SQLite в памяти.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<pre class="text"><code>solutions/practice-11/
+├── Practice11.slnx
+├── src/Practice11/
+│   ├── Contracts/
+│   │   ├── BookContracts.cs
+│   │   └── BookValidator.cs
+│   ├── Data/
+│   │   └── LibraryContext.cs
+│   ├── Migrations/
+│   ├── Models/
+│   │   └── Book.cs
+│   ├── Program.cs
+│   └── appsettings.json
+└── tests/Practice11.Tests/
+    ├── ApiFactory.cs
+    └── BooksApiTests.cs</code></pre>
+<p>Эталонное решение лежит в <code>solutions/practice-11</code>, в нём 10 интеграционных тестов. Ваша структура может отличаться именами вспомогательных файлов, но маршруты, коды ответов и имена тестов из шага 8 должны совпадать с эталоном.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p><strong>REST.</strong> REST - архитектурный стиль, в котором сервер представляет данные набором ресурсов, а клиент работает с ними через единый интерфейс. Ресурс имеет адрес (URL), а операция выражается HTTP-методом. В нашем API ресурс - книга, коллекция - <code>/api/books</code>, отдельная книга - <code>/api/books/{id}</code>. Важны два свойства: отсутствие состояния у сервера (каждый запрос несёт всё нужное) и представление (клиент получает JSON, а не объект EF Core).</p>
+<p><strong>Методы и коды.</strong> <code>GET</code> только читает, <code>POST</code> создаёт новую книгу, <code>PUT</code> заменяет существующую, <code>DELETE</code> удаляет. <code>GET</code>, <code>PUT</code> и <code>DELETE</code> идемпотентны: повторный запрос оставляет сервер в том же состоянии. Успех выражается кодом 200 с телом, 201 с заголовком <code>Location</code> при создании или 204 без тела. Ошибки: 400 - некорректные данные, 404 - ресурс не найден, 409 - конфликт (например, повторный ISBN), 500 - сбой сервера.</p>
+<p><strong>Minimal API.</strong> <code>WebApplication</code> строит конвейер обработки запросов. <code>app.MapGet</code>, <code>MapPost</code>, <code>MapPut</code> и <code>MapDelete</code> регистрируют обработчики. Параметры обработчика связываются автоматически: <code>{id:int}</code> приходит из маршрута, <code>CreateBookRequest</code> - из тела JSON, <code>LibraryContext</code> - из контейнера зависимостей. Обработчик возвращает <code>Results.Ok</code>, <code>Results.Created</code>, <code>Results.NoContent</code>, <code>Results.NotFound</code> или <code>Results.ValidationProblem</code>.</p>
+<p><strong>DTO и MapGroup.</strong> Сущность EF Core описывает таблицу, а DTO - публичный контракт API. Отдавать сущность наружу опасно: клиент увидит служебные поля (<code>AddedAt</code>), сможет прислать лишние свойства при перезаписи, а навигационные свойства дадут циклы при сериализации. <code>MapGroup("/api/books")</code> собирает маршруты одного ресурса под общим префиксом, а <code>WithTags("Books")</code> помечает их в документации.</p>
+<p><strong>OpenAPI и тесты.</strong> <code>AddOpenApi</code> и <code>MapOpenApi</code> публикуют машиночитаемое описание маршрутов: по нему строят клиентов и проверяют, что эндпоинт объявлен. Интеграционный тест поднимает настоящее приложение в памяти через <code>WebApplicationFactory&lt;Program&gt;</code> и обращается к нему обычным <code>HttpClient</code>. Базу заменяют на SQLite в памяти, поэтому тест детерминирован, не зависит от сети и не трогает рабочий файл.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-создайте-решение-и-проекты">Шаг 1. Создайте решение и проекты</h3>
+<p><strong>Зачем.</strong> Решение объединяет приложение и тесты, а шаблоны дают готовые настройки сборки. Сразу подключаем EF Core для SQLite, инструменты миграций и пакет для интеграционных тестов.</p>
+<p><strong>Выполните.</strong> Из корня учебного репозитория:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> solutions/practice-11</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> solutions/practice-11</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice11 <span class="at">--format</span> slnx</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new webapi <span class="at">-o</span> src/Practice11 <span class="at">--no-https</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-o</span> tests/Practice11.Tests</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice11.Tests/UnitTest1.cs</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln add src/Practice11/Practice11.csproj</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln add tests/Practice11.Tests/Practice11.Tests.csproj</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add src/Practice11 package <span class="dt">\</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    Microsoft.EntityFrameworkCore.Sqlite <span class="at">--version</span> 10.0.0</span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add src/Practice11 package <span class="dt">\</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    Microsoft.EntityFrameworkCore.Design <span class="at">--version</span> 10.0.0</span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice11.Tests reference <span class="dt">\</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    src/Practice11/Practice11.csproj</span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice11.Tests package <span class="dt">\</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>    Microsoft.AspNetCore.Mvc.Testing <span class="at">--version</span> 10.0.0</span></code></pre></div>
+<p><strong>Если вы работаете в PowerShell (Windows):</strong></p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">New-Item</span> <span class="op">-</span>ItemType Directory <span class="op">-</span>Force solutions<span class="op">/</span>practice<span class="op">-</span>11</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cd</span> solutions<span class="op">/</span>practice<span class="op">-</span>11</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>dotnet new sln <span class="op">-</span>n Practice11 <span class="op">--</span>format slnx</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>dotnet new webapi <span class="op">-</span>o src<span class="op">/</span>Practice11 <span class="op">--</span>no<span class="op">-</span>https</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>dotnet new xunit <span class="op">-</span>o tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="fu">Remove-Item</span> tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>UnitTest1<span class="op">.</span><span class="fu">cs</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>dotnet sln add src<span class="op">/</span>Practice11<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>dotnet sln add tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>dotnet add src<span class="op">/</span>Practice11 package `</span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">.</span><span class="fu">Sqlite</span> <span class="op">--</span>version 10<span class="op">.</span><span class="fu">0</span><span class="op">.</span><span class="fu">0</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>dotnet add src<span class="op">/</span>Practice11 package `</span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">.</span><span class="fu">Design</span> <span class="op">--</span>version 10<span class="op">.</span><span class="fu">0</span><span class="op">.</span><span class="fu">0</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>dotnet add tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span> reference `</span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>    src<span class="op">/</span>Practice11<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>dotnet add tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span> package `</span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>    Microsoft<span class="op">.</span><span class="fu">AspNetCore</span><span class="op">.</span><span class="fu">Mvc</span><span class="op">.</span><span class="fu">Testing</span> <span class="op">--</span>version 10<span class="op">.</span><span class="fu">0</span><span class="op">.</span><span class="fu">0</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Каждый <code>dotnet new</code> печатает созданный шаблон и восстановление зависимостей:</p>
+<pre class="text"><code>The template &quot;Solution File&quot; was created successfully.
+The template &quot;ASP.NET Core Web API&quot; was created successfully.
+The template &quot;xUnit Test Project&quot; was created successfully.
+Restore succeeded.</code></pre>
+<p><strong>Проверка.</strong> Сборка проходит:</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Practice11.slnx</span></code></pre></div>
+<p>Команда завершается с кодом 0 и печатает <code>Build succeeded.</code>. Предупреждения <code>NU1902</code>/<code>NU1903</code> о транзитивных зависимостях EF Core 10.0.0 - известные предупреждения аудита NuGet, они не мешают работе.</p>
+<p><strong>Скриншот.</strong> Не требуется: результат шага - успешная сборка.</p>
+<p><strong>Если пошло не так.</strong> <code>--format slnx</code> поддерживается .NET SDK 10; на более старом SDK используйте <code>dotnet new sln -n Practice11</code> без флага. Если <code>dotnet restore</code> не может скачать пакет, проверьте сеть и прокси. В PowerShell перенос строки в команде - обратный апостроф, а не <code>\</code>.</p>
+<h3 id="шаг-2.-опишите-модель-контракты-и-контекст">Шаг 2. Опишите модель, контракты и контекст</h3>
+<p><strong>Зачем.</strong> Модель <code>Book</code> описывает таблицу, контракты - то, что видит клиент, а <code>LibraryContext</code> связывает модель с SQLite. Разделение лучше сделать сразу: тогда все последующие обработчики будут возвращать только DTO.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice11/Models/Book.cs</code>:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice11<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Book</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Id <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="dt">string</span><span class="op">.</span><span class="fu">Empty</span><span class="op">;</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Author <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="dt">string</span><span class="op">.</span><span class="fu">Empty</span><span class="op">;</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Year <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span><span class="op">?</span> Isbn <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DateTime AddedAt <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice11/Contracts/BookContracts.cs</code>:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice11<span class="op">.</span><span class="fu">Contracts</span><span class="op">;</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> record <span class="fu">BookDto</span><span class="op">(</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Id<span class="op">,</span> <span class="dt">string</span> Title<span class="op">,</span> <span class="dt">string</span> Author<span class="op">,</span> <span class="dt">int</span> Year<span class="op">,</span> <span class="dt">string</span><span class="op">?</span> Isbn<span class="op">);</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> record <span class="fu">CreateBookRequest</span><span class="op">(</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> Title<span class="op">,</span> <span class="dt">string</span> Author<span class="op">,</span> <span class="dt">int</span> Year<span class="op">,</span> <span class="dt">string</span><span class="op">?</span> Isbn<span class="op">);</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> record <span class="fu">UpdateBookRequest</span><span class="op">(</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> Title<span class="op">,</span> <span class="dt">string</span> Author<span class="op">,</span> <span class="dt">int</span> Year<span class="op">,</span> <span class="dt">string</span><span class="op">?</span> Isbn<span class="op">);</span></span></code></pre></div>
+<p>Создайте <code>src/Practice11/Data/LibraryContext.cs</code>:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice11<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice11<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> <span class="fu">LibraryContext</span><span class="op">(</span>DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> options<span class="op">)</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">:</span> <span class="fu">DbContext</span><span class="op">(</span>options<span class="op">)</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DbSet<span class="op">&lt;</span>Book<span class="op">&gt;</span> Books <span class="op">=&gt;</span> Set<span class="op">&lt;</span>Book<span class="op">&gt;();</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">OnModelCreating</span><span class="op">(</span>ModelBuilder modelBuilder<span class="op">)</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> book <span class="op">=</span> modelBuilder<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;();</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>        book<span class="op">.</span><span class="fu">Property</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Title</span><span class="op">).</span><span class="fu">IsRequired</span><span class="op">().</span><span class="fu">HasMaxLength</span><span class="op">(</span><span class="dv">200</span><span class="op">);</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>        book<span class="op">.</span><span class="fu">Property</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Author</span><span class="op">).</span><span class="fu">IsRequired</span><span class="op">().</span><span class="fu">HasMaxLength</span><span class="op">(</span><span class="dv">120</span><span class="op">);</span></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>        book<span class="op">.</span><span class="fu">Property</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Isbn</span><span class="op">).</span><span class="fu">HasMaxLength</span><span class="op">(</span><span class="dv">20</span><span class="op">);</span></span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>В <code>appsettings.json</code> добавьте строку подключения, сохранив секции <code>Logging</code> и <code>AllowedHosts</code>:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;ConnectionStrings&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;Library&quot;</span><span class="fu">:</span> <span class="st">&quot;Data Source=library.db&quot;</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">}</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>Замените содержимое <code>src/Practice11/Program.cs</code> на минимальную заготовку:</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice11<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> builder <span class="op">=</span> WebApplication<span class="op">.</span><span class="fu">CreateBuilder</span><span class="op">(</span>args<span class="op">);</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddOpenApi</span><span class="op">();</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddDbContext</span><span class="op">&lt;</span>LibraryContext<span class="op">&gt;(</span>options <span class="op">=&gt;</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>    options<span class="op">.</span><span class="fu">UseSqlite</span><span class="op">(</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>        builder<span class="op">.</span><span class="fu">Configuration</span><span class="op">.</span><span class="fu">GetConnectionString</span><span class="op">(</span><span class="st">&quot;Library&quot;</span><span class="op">)));</span></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> app <span class="op">=</span> builder<span class="op">.</span><span class="fu">Build</span><span class="op">();</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a><span class="kw">if</span> <span class="op">(</span>app<span class="op">.</span><span class="fu">Environment</span><span class="op">.</span><span class="fu">IsDevelopment</span><span class="op">())</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>    app<span class="op">.</span><span class="fu">MapOpenApi</span><span class="op">();</span></span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">Run</span><span class="op">();</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> <code>dotnet build Practice11.slnx</code> печатает <code>Build succeeded.</code> и не содержит ошибок компиляции.</p>
+<p><strong>Проверка.</strong> Запустите приложение и убедитесь, что оно стартовало:</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice11 <span class="at">--urls</span> http://localhost:5000</span></code></pre></div>
+<p>В выводе должно быть <code>Now listening on: http://localhost:5000</code>. Остановите приложение сочетанием <code>Ctrl+C</code>.</p>
+<p><strong>Скриншот.</strong> Не требуется: приложение ещё не отдаёт данных.</p>
+<p><strong>Если пошло не так.</strong> <code>InvalidOperationException: Unable to resolve service for type 'LibraryContext'</code> означает, что забыт <code>AddDbContext</code>. Если <code>GetConnectionString("Library")</code> вернул <code>null</code>, проверьте имя секции в <code>appsettings.json</code> и что файл копируется в каталог сборки (для <code>Microsoft.NET.Sdk.Web</code> это делается по умолчанию).</p>
+<h3 id="шаг-3.-заполните-таблицу-начальными-данными-и-проведите-миграцию">Шаг 3. Заполните таблицу начальными данными и проведите миграцию</h3>
+<p><strong>Зачем.</strong> Схема должна создаваться из модели миграцией, а не вручную. <code>HasData</code> задаёт детерминированные начальные строки: на них опираются и примеры запросов, и тесты.</p>
+<p><strong>Выполните.</strong> В <code>OnModelCreating</code> после настройки свойств добавьте начальные данные:</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>book<span class="op">.</span><span class="fu">HasData</span><span class="op">(</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> Book</span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>        Id <span class="op">=</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> <span class="st">&quot;CLR via C#&quot;</span><span class="op">,</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>        Author <span class="op">=</span> <span class="st">&quot;Jeffrey Richter&quot;</span><span class="op">,</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>        Year <span class="op">=</span> <span class="dv">2012</span><span class="op">,</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>        Isbn <span class="op">=</span> <span class="st">&quot;978-0735667457&quot;</span><span class="op">,</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>        AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">15</span><span class="op">)</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">},</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> Book</span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>        Id <span class="op">=</span> <span class="dv">2</span><span class="op">,</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> <span class="st">&quot;Entity Framework Core in Action&quot;</span><span class="op">,</span></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>        Author <span class="op">=</span> <span class="st">&quot;Jon P Smith&quot;</span><span class="op">,</span></span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a>        Year <span class="op">=</span> <span class="dv">2021</span><span class="op">,</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a>        Isbn <span class="op">=</span> <span class="st">&quot;978-1617298363&quot;</span><span class="op">,</span></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a>        AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">16</span><span class="op">)</span></span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">},</span></span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> Book</span>
+<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a>        Id <span class="op">=</span> <span class="dv">3</span><span class="op">,</span></span>
+<span id="cb15-23"><a href="#cb15-23" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> <span class="st">&quot;ASP.NET Core in Action&quot;</span><span class="op">,</span></span>
+<span id="cb15-24"><a href="#cb15-24" aria-hidden="true" tabindex="-1"></a>        Author <span class="op">=</span> <span class="st">&quot;Andrew Lock&quot;</span><span class="op">,</span></span>
+<span id="cb15-25"><a href="#cb15-25" aria-hidden="true" tabindex="-1"></a>        Year <span class="op">=</span> <span class="dv">2023</span><span class="op">,</span></span>
+<span id="cb15-26"><a href="#cb15-26" aria-hidden="true" tabindex="-1"></a>        Isbn <span class="op">=</span> <span class="st">&quot;978-1633438620&quot;</span><span class="op">,</span></span>
+<span id="cb15-27"><a href="#cb15-27" aria-hidden="true" tabindex="-1"></a>        AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">17</span><span class="op">)</span></span>
+<span id="cb15-28"><a href="#cb15-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">});</span></span></code></pre></div>
+<p>Создайте миграцию и примените её:</p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">DOTNET_ROOT</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/.dotnet&quot;</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PATH</span><span class="op">=</span><span class="st">&quot;</span><span class="va">$HOME</span><span class="st">/.dotnet/tools:</span><span class="va">$PATH</span><span class="st">&quot;</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef migrations add InitialCreate <span class="at">--project</span> src/Practice11</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef database update <span class="at">--project</span> src/Practice11</span></code></pre></div>
+<p>Строки <code>export</code> нужны в Linux, если <code>dotnet-ef</code> установлен глобальным инструментом и не находит SDK. В PowerShell это <code>$env:DOTNET_ROOT="$HOME\.dotnet"</code> и добавление каталога инструментов в <code>$env:PATH</code>.</p>
+<p><strong>Ожидаемый вывод.</strong> Создание миграции завершается так:</p>
+<pre class="text"><code>Build started...
+Build succeeded.
+Done. To undo this action, use &#39;ef migrations remove&#39;</code></pre>
+<p>Применение миграции заканчивается строкой <code>Done.</code>. Проверьте данные:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> src/Practice11/library.db <span class="dt">\</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;select Id, Title, Author, Year from Books;&quot;</span></span></code></pre></div>
+<pre class="text"><code>1|CLR via C#|Jeffrey Richter|2012
+2|Entity Framework Core in Action|Jon P Smith|2021
+3|ASP.NET Core in Action|Andrew Lock|2023</code></pre>
+<p><strong>Проверка.</strong> <code>sqlite3 src/Practice11/library.db "select count(*) from Books;"</code> печатает <code>3</code>, а в таблице <code>__EFMigrationsHistory</code> есть строка <code>InitialCreate</code>.</p>
+<p><strong>Скриншот.</strong> Не требуется: результат полностью виден в терминале.</p>
+<p><strong>Если пошло не так.</strong> <code>dotnet-ef</code> не найден - установите инструмент командой из шапки. Ошибка <code>You must install .NET</code> означает, что не задан <code>DOTNET_ROOT</code>. <code>no such table: Books</code> - миграция не применена. Если EF сообщает о незакоммиченных изменениях модели, удалите последнюю миграцию (<code>dotnet ef migrations remove</code>) и создайте её заново.</p>
+<h3 id="шаг-4.-реализуйте-чтение-список-и-одна-книга">Шаг 4. Реализуйте чтение: список и одна книга</h3>
+<p><strong>Зачем.</strong> <code>GET</code> - самый простой способ проверить связку «маршрут - контекст - JSON». Здесь же появляется 404: отсутствие ресурса не ошибка сервера, а нормальный ответ.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>Program.cs</code> пространства имён и обработчики перед <code>app.Run()</code>:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice11<span class="op">.</span><span class="fu">Contracts</span><span class="op">;</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice11<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice11<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">MapGet</span><span class="op">(</span><span class="st">&quot;/api/books&quot;</span><span class="op">,</span> <span class="fu">async</span> <span class="op">(</span>LibraryContext db<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>    await db<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Id</span><span class="op">)</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">Select</span><span class="op">(</span>book <span class="op">=&gt;</span> <span class="kw">new</span> <span class="fu">BookDto</span><span class="op">(</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>            book<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Author</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Isbn</span><span class="op">))</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ToListAsync</span><span class="op">());</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">MapGet</span><span class="op">(</span><span class="st">&quot;/api/books/{id:int}&quot;</span><span class="op">,</span> <span class="fu">async</span> <span class="op">(</span><span class="dt">int</span> id<span class="op">,</span> LibraryContext db<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> book <span class="op">=</span> await db<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">FindAsync</span><span class="op">(</span>id<span class="op">);</span></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> book <span class="kw">is</span> <span class="kw">null</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">?</span> Results<span class="op">.</span><span class="fu">NotFound</span><span class="op">()</span></span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> Results<span class="op">.</span><span class="fu">Ok</span><span class="op">(</span><span class="fu">ToDto</span><span class="op">(</span>book<span class="op">));</span></span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
+<p>В конец файла, после <code>app.Run()</code>, добавьте локальную функцию:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="kw">static</span> BookDto <span class="fu">ToDto</span><span class="op">(</span>Book book<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span><span class="op">(</span>book<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Author</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Isbn</span><span class="op">);</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Запустите приложение:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice11 <span class="at">--urls</span> http://localhost:5000</span></code></pre></div>
+<p>В другом терминале:</p>
+<div class="sourceCode" id="cb24"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://localhost:5000/api/books <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<pre class="text"><code>[
+    {
+        &quot;id&quot;: 1,
+        &quot;title&quot;: &quot;CLR via C#&quot;,
+        &quot;author&quot;: &quot;Jeffrey Richter&quot;,
+        &quot;year&quot;: 2012,
+        &quot;isbn&quot;: &quot;978-0735667457&quot;
+    },
+    {
+        &quot;id&quot;: 2,
+        &quot;title&quot;: &quot;Entity Framework Core in Action&quot;,
+        &quot;author&quot;: &quot;Jon P Smith&quot;,
+        &quot;year&quot;: 2021,
+        &quot;isbn&quot;: &quot;978-1617298363&quot;
+    },
+    {
+        &quot;id&quot;: 3,
+        &quot;title&quot;: &quot;ASP.NET Core in Action&quot;,
+        &quot;author&quot;: &quot;Andrew Lock&quot;,
+        &quot;year&quot;: 2023,
+        &quot;isbn&quot;: &quot;978-1633438620&quot;
+    }
+]</code></pre>
+<div class="sourceCode" id="cb26"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://localhost:5000/api/books/1 <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<pre class="text"><code>{
+    &quot;id&quot;: 1,
+    &quot;title&quot;: &quot;CLR via C#&quot;,
+    &quot;author&quot;: &quot;Jeffrey Richter&quot;,
+    &quot;year&quot;: 2012,
+    &quot;isbn&quot;: &quot;978-0735667457&quot;
+}</code></pre>
+<div class="sourceCode" id="cb28"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a>    http://localhost:5000/api/books/999</span></code></pre></div>
+<pre class="text"><code>404</code></pre>
+<p><strong>Проверка.</strong> Список содержит три книги в порядке возрастания <code>id</code>, ответ для существующей книги содержит только поля DTO (без <code>AddedAt</code>), а для несуществующей приходит пустой 404.</p>
+<p><strong>Скриншот.</strong> Вывод <code>curl</code> для списка книг:</p>
+<figure>
+<img src="assets/screenshots/4-p11/step04-get-books.png" alt="Список книг из GET /api/books" />
+<figcaption aria-hidden="true">Список книг из GET /api/books</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> <code>Address already in use</code> - порт 5000 занят: укажите другой, например <code>--urls http://localhost:5001</code>, и замените адрес в командах. Если на <code>/api/books</code> приходит 404, сверьте маршрут и порядок <code>app.Map...</code> до <code>app.Run()</code>. Пустой 200 вместо JSON бывает при возврате <code>null</code> - убедитесь, что <code>ToListAsync</code> вызывается у <code>IQueryable</code>, а не у строки.</p>
+<h3 id="шаг-5.-добавьте-создание-книги-с-валидацией">Шаг 5. Добавьте создание книги с валидацией</h3>
+<p><strong>Зачем.</strong> <code>POST</code> создаёт ресурс, поэтому успех - 201 с заголовком <code>Location</code>, по которому созданную книгу можно прочитать. Валидация на границе API не даёт сохранить бессмысленные данные и возвращает 400 с описанием полей.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice11/Contracts/BookValidator.cs</code>:</p>
+<div class="sourceCode" id="cb30"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice11<span class="op">.</span><span class="fu">Contracts</span><span class="op">;</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> BookValidator</span>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> Dictionary<span class="op">&lt;</span><span class="dt">string</span><span class="op">,</span> <span class="dt">string</span><span class="op">[]&gt;</span> <span class="fu">Validate</span><span class="op">(</span></span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> title<span class="op">,</span> <span class="dt">string</span> author<span class="op">,</span> <span class="dt">int</span> year<span class="op">,</span> <span class="dt">string</span><span class="op">?</span> isbn<span class="op">)</span></span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> errors <span class="op">=</span> <span class="kw">new</span> Dictionary<span class="op">&lt;</span><span class="dt">string</span><span class="op">,</span> <span class="dt">string</span><span class="op">[]&gt;();</span></span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span><span class="dt">string</span><span class="op">.</span><span class="fu">IsNullOrWhiteSpace</span><span class="op">(</span>title<span class="op">))</span></span>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;title&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;Название обязательно.&quot;</span><span class="op">];</span></span>
+<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> <span class="op">(</span>title<span class="op">.</span><span class="fu">Length</span> <span class="op">&gt;</span> <span class="dv">200</span><span class="op">)</span></span>
+<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;title&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;Название не длиннее 200 символов.&quot;</span><span class="op">];</span></span>
+<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-15"><a href="#cb30-15" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span><span class="dt">string</span><span class="op">.</span><span class="fu">IsNullOrWhiteSpace</span><span class="op">(</span>author<span class="op">))</span></span>
+<span id="cb30-16"><a href="#cb30-16" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;author&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;Автор обязателен.&quot;</span><span class="op">];</span></span>
+<span id="cb30-17"><a href="#cb30-17" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> <span class="op">(</span>author<span class="op">.</span><span class="fu">Length</span> <span class="op">&gt;</span> <span class="dv">120</span><span class="op">)</span></span>
+<span id="cb30-18"><a href="#cb30-18" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;author&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;Автор не длиннее 120 символов.&quot;</span><span class="op">];</span></span>
+<span id="cb30-19"><a href="#cb30-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-20"><a href="#cb30-20" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>year <span class="kw">is</span> <span class="op">&lt;</span> <span class="dv">1000</span> or <span class="op">&gt;</span> <span class="dv">2100</span><span class="op">)</span></span>
+<span id="cb30-21"><a href="#cb30-21" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;year&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;Год должен быть от 1000 до 2100.&quot;</span><span class="op">];</span></span>
+<span id="cb30-22"><a href="#cb30-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-23"><a href="#cb30-23" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>isbn <span class="kw">is</span> <span class="op">{</span> Length<span class="op">:</span> <span class="op">&gt;</span> <span class="dv">20</span> <span class="op">})</span></span>
+<span id="cb30-24"><a href="#cb30-24" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;isbn&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;ISBN не длиннее 20 символов.&quot;</span><span class="op">];</span></span>
+<span id="cb30-25"><a href="#cb30-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-26"><a href="#cb30-26" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> errors<span class="op">;</span></span>
+<span id="cb30-27"><a href="#cb30-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb30-28"><a href="#cb30-28" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте обработчик в <code>Program.cs</code> перед <code>app.Run()</code>:</p>
+<div class="sourceCode" id="cb31"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">MapPost</span><span class="op">(</span><span class="st">&quot;/api/books&quot;</span><span class="op">,</span> <span class="fu">async</span> <span class="op">(</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>    CreateBookRequest request<span class="op">,</span> LibraryContext db<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> errors <span class="op">=</span> BookValidator<span class="op">.</span><span class="fu">Validate</span><span class="op">(</span></span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>        request<span class="op">.</span><span class="fu">Title</span><span class="op">,</span> request<span class="op">.</span><span class="fu">Author</span><span class="op">,</span> request<span class="op">.</span><span class="fu">Year</span><span class="op">,</span> request<span class="op">.</span><span class="fu">Isbn</span><span class="op">);</span></span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>errors<span class="op">.</span><span class="fu">Count</span> <span class="op">&gt;</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Results<span class="op">.</span><span class="fu">ValidationProblem</span><span class="op">(</span>errors<span class="op">);</span></span>
+<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> book <span class="op">=</span> <span class="kw">new</span> Book</span>
+<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> request<span class="op">.</span><span class="fu">Title</span><span class="op">.</span><span class="fu">Trim</span><span class="op">(),</span></span>
+<span id="cb31-12"><a href="#cb31-12" aria-hidden="true" tabindex="-1"></a>        Author <span class="op">=</span> request<span class="op">.</span><span class="fu">Author</span><span class="op">.</span><span class="fu">Trim</span><span class="op">(),</span></span>
+<span id="cb31-13"><a href="#cb31-13" aria-hidden="true" tabindex="-1"></a>        Year <span class="op">=</span> request<span class="op">.</span><span class="fu">Year</span><span class="op">,</span></span>
+<span id="cb31-14"><a href="#cb31-14" aria-hidden="true" tabindex="-1"></a>        Isbn <span class="op">=</span> request<span class="op">.</span><span class="fu">Isbn</span><span class="op">?.</span><span class="fu">Trim</span><span class="op">(),</span></span>
+<span id="cb31-15"><a href="#cb31-15" aria-hidden="true" tabindex="-1"></a>        AddedAt <span class="op">=</span> DateTime<span class="op">.</span><span class="fu">UtcNow</span></span>
+<span id="cb31-16"><a href="#cb31-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb31-17"><a href="#cb31-17" aria-hidden="true" tabindex="-1"></a>    db<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Add</span><span class="op">(</span>book<span class="op">);</span></span>
+<span id="cb31-18"><a href="#cb31-18" aria-hidden="true" tabindex="-1"></a>    await db<span class="op">.</span><span class="fu">SaveChangesAsync</span><span class="op">();</span></span>
+<span id="cb31-19"><a href="#cb31-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> Results<span class="op">.</span><span class="fu">Created</span><span class="op">(</span></span>
+<span id="cb31-20"><a href="#cb31-20" aria-hidden="true" tabindex="-1"></a>        $<span class="st">&quot;/api/books/{book.Id}&quot;</span><span class="op">,</span> <span class="fu">ToDto</span><span class="op">(</span>book<span class="op">));</span></span>
+<span id="cb31-21"><a href="#cb31-21" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> При запущенном приложении:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> POST http://localhost:5000/api/books <span class="dt">\</span></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">-d</span> <span class="st">&#39;{&quot;title&quot;:&quot;C# in Depth&quot;,&quot;author&quot;:&quot;Jon Skeet&quot;,&quot;year&quot;:2019}&#39;</span></span></code></pre></div>
+<pre class="text"><code>201</code></pre>
+<p>Созданная книга доступна по адресу из заголовка <code>Location</code>:</p>
+<div class="sourceCode" id="cb34"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://localhost:5000/api/books/4 <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<pre class="text"><code>{
+    &quot;id&quot;: 4,
+    &quot;title&quot;: &quot;C# in Depth&quot;,
+    &quot;author&quot;: &quot;Jon Skeet&quot;,
+    &quot;year&quot;: 2019,
+    &quot;isbn&quot;: null
+}</code></pre>
+<p>Невалидный запрос:</p>
+<div class="sourceCode" id="cb36"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> POST http://localhost:5000/api/books <span class="dt">\</span></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">-d</span> <span class="st">&#39;{&quot;title&quot;:&quot;&quot;,&quot;author&quot;:&quot;Jon Skeet&quot;,&quot;year&quot;:3000}&#39;</span></span></code></pre></div>
+<pre class="text"><code>400</code></pre>
+<p>Тело ответа имеет тип <code>application/problem+json</code> и содержит объект <code>errors</code> с ключами <code>title</code> и <code>year</code>.</p>
+<p><strong>Проверка.</strong> Ответ на корректный запрос - 201 и заголовок <code>Location: /api/books/4</code>; GET по этому адресу возвращает книгу. Ответ на некорректный запрос - 400, книга при этом не создаётся (список остаётся той же длины).</p>
+<p><strong>Скриншот.</strong> Не требуется: коды ответов видны в терминале.</p>
+<p><strong>Если пошло не так.</strong> 415 или 400 при чтении тела означает неверный <code>Content-Type</code> или битый JSON: кавычки в <code>-d</code> должны быть одинарными вокруг всего JSON, а внутри - двойными. Если <code>Location</code> отсутствует, проверьте, что возвращается <code>Results.Created</code>, а не <code>Results.Ok</code>. Если невалидные данные сохраняются, валидатор вызван после <code>SaveChangesAsync</code>.</p>
+<h3 id="шаг-6.-реализуйте-изменение-и-удаление">Шаг 6. Реализуйте изменение и удаление</h3>
+<p><strong>Зачем.</strong> <code>PUT</code> заменяет книгу целиком, <code>DELETE</code> удаляет её. Для существующего ресурса успех - 204 без тела, для отсутствующего - 404. <code>PUT</code> идемпотентен: повтор с теми же данными даёт тот же результат.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>Program.cs</code> перед <code>app.Run()</code>:</p>
+<div class="sourceCode" id="cb38"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">MapPut</span><span class="op">(</span><span class="st">&quot;/api/books/{id:int}&quot;</span><span class="op">,</span> <span class="fu">async</span> <span class="op">(</span></span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> id<span class="op">,</span> UpdateBookRequest request<span class="op">,</span> LibraryContext db<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> book <span class="op">=</span> await db<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">FindAsync</span><span class="op">(</span>id<span class="op">);</span></span>
+<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>book <span class="kw">is</span> <span class="kw">null</span><span class="op">)</span></span>
+<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Results<span class="op">.</span><span class="fu">NotFound</span><span class="op">();</span></span>
+<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> errors <span class="op">=</span> BookValidator<span class="op">.</span><span class="fu">Validate</span><span class="op">(</span></span>
+<span id="cb38-9"><a href="#cb38-9" aria-hidden="true" tabindex="-1"></a>        request<span class="op">.</span><span class="fu">Title</span><span class="op">,</span> request<span class="op">.</span><span class="fu">Author</span><span class="op">,</span> request<span class="op">.</span><span class="fu">Year</span><span class="op">,</span> request<span class="op">.</span><span class="fu">Isbn</span><span class="op">);</span></span>
+<span id="cb38-10"><a href="#cb38-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>errors<span class="op">.</span><span class="fu">Count</span> <span class="op">&gt;</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb38-11"><a href="#cb38-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Results<span class="op">.</span><span class="fu">ValidationProblem</span><span class="op">(</span>errors<span class="op">);</span></span>
+<span id="cb38-12"><a href="#cb38-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-13"><a href="#cb38-13" aria-hidden="true" tabindex="-1"></a>    book<span class="op">.</span><span class="fu">Title</span> <span class="op">=</span> request<span class="op">.</span><span class="fu">Title</span><span class="op">.</span><span class="fu">Trim</span><span class="op">();</span></span>
+<span id="cb38-14"><a href="#cb38-14" aria-hidden="true" tabindex="-1"></a>    book<span class="op">.</span><span class="fu">Author</span> <span class="op">=</span> request<span class="op">.</span><span class="fu">Author</span><span class="op">.</span><span class="fu">Trim</span><span class="op">();</span></span>
+<span id="cb38-15"><a href="#cb38-15" aria-hidden="true" tabindex="-1"></a>    book<span class="op">.</span><span class="fu">Year</span> <span class="op">=</span> request<span class="op">.</span><span class="fu">Year</span><span class="op">;</span></span>
+<span id="cb38-16"><a href="#cb38-16" aria-hidden="true" tabindex="-1"></a>    book<span class="op">.</span><span class="fu">Isbn</span> <span class="op">=</span> request<span class="op">.</span><span class="fu">Isbn</span><span class="op">?.</span><span class="fu">Trim</span><span class="op">();</span></span>
+<span id="cb38-17"><a href="#cb38-17" aria-hidden="true" tabindex="-1"></a>    await db<span class="op">.</span><span class="fu">SaveChangesAsync</span><span class="op">();</span></span>
+<span id="cb38-18"><a href="#cb38-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> Results<span class="op">.</span><span class="fu">NoContent</span><span class="op">();</span></span>
+<span id="cb38-19"><a href="#cb38-19" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb38-20"><a href="#cb38-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-21"><a href="#cb38-21" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">MapDelete</span><span class="op">(</span><span class="st">&quot;/api/books/{id:int}&quot;</span><span class="op">,</span> <span class="fu">async</span> <span class="op">(</span><span class="dt">int</span> id<span class="op">,</span> LibraryContext db<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb38-22"><a href="#cb38-22" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb38-23"><a href="#cb38-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> book <span class="op">=</span> await db<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">FindAsync</span><span class="op">(</span>id<span class="op">);</span></span>
+<span id="cb38-24"><a href="#cb38-24" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>book <span class="kw">is</span> <span class="kw">null</span><span class="op">)</span></span>
+<span id="cb38-25"><a href="#cb38-25" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Results<span class="op">.</span><span class="fu">NotFound</span><span class="op">();</span></span>
+<span id="cb38-26"><a href="#cb38-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-27"><a href="#cb38-27" aria-hidden="true" tabindex="-1"></a>    db<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Remove</span><span class="op">(</span>book<span class="op">);</span></span>
+<span id="cb38-28"><a href="#cb38-28" aria-hidden="true" tabindex="-1"></a>    await db<span class="op">.</span><span class="fu">SaveChangesAsync</span><span class="op">();</span></span>
+<span id="cb38-29"><a href="#cb38-29" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> Results<span class="op">.</span><span class="fu">NoContent</span><span class="op">();</span></span>
+<span id="cb38-30"><a href="#cb38-30" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Для книги 4, созданной на шаге 5:</p>
+<div class="sourceCode" id="cb39"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> PUT http://localhost:5000/api/books/4 <span class="dt">\</span></span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">-d</span> <span class="st">&#39;{&quot;title&quot;:&quot;C# in Depth, 4th ed.&quot;,&quot;author&quot;:&quot;Jon Skeet&quot;,&quot;year&quot;:2019}&#39;</span></span></code></pre></div>
+<pre class="text"><code>204</code></pre>
+<div class="sourceCode" id="cb41"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://localhost:5000/api/books/4 <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<pre class="text"><code>{
+    &quot;id&quot;: 4,
+    &quot;title&quot;: &quot;C# in Depth, 4th ed.&quot;,
+    &quot;author&quot;: &quot;Jon Skeet&quot;,
+    &quot;year&quot;: 2019,
+    &quot;isbn&quot;: null
+}</code></pre>
+<div class="sourceCode" id="cb43"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> PUT http://localhost:5000/api/books/999 <span class="dt">\</span></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-H</span> <span class="st">&quot;Content-Type: application/json&quot;</span> <span class="dt">\</span></span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">-d</span> <span class="st">&#39;{&quot;title&quot;:&quot;Книга&quot;,&quot;author&quot;:&quot;Автор&quot;,&quot;year&quot;:2020}&#39;</span></span></code></pre></div>
+<pre class="text"><code>404</code></pre>
+<div class="sourceCode" id="cb45"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> DELETE http://localhost:5000/api/books/4</span>
+<span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">-X</span> DELETE http://localhost:5000/api/books/4</span></code></pre></div>
+<pre class="text"><code>204
+404</code></pre>
+<p><strong>Проверка.</strong> После <code>PUT</code> GET возвращает новые значения, после <code>DELETE</code> - 404. Повторный <code>DELETE</code> даёт 404, но состояние сервера уже не меняется: именно это и означает идемпотентность.</p>
+<p><strong>Скриншот.</strong> Не требуется: статусы и тела ответов видны в терминале.</p>
+<p><strong>Если пошло не так.</strong> Если <code>PUT</code> создаёт книгу с новым <code>id</code>, значит использован <code>db.Books.Add</code> вместо изменения найденной сущности. Если изменения не сохраняются, забыт <code>SaveChangesAsync</code>. Код 405 означает, что маршрут зарегистрирован другим методом (<code>MapPost</code> вместо <code>MapPut</code>).</p>
+<h3 id="шаг-7.-сгруппируйте-маршруты-и-проверьте-openapi">Шаг 7. Сгруппируйте маршруты и проверьте OpenAPI</h3>
+<p><strong>Зачем.</strong> У всех маршрутов общий префикс <code>/api/books</code>. <code>MapGroup</code> убирает дублирование, а <code>WithTags</code> группирует операции в документации. OpenAPI показывает, какие методы и пути реально опубликованы.</p>
+<p><strong>Выполните.</strong> Перед первым <code>MapGet</code> добавьте:</p>
+<div class="sourceCode" id="cb47"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> books <span class="op">=</span> app<span class="op">.</span><span class="fu">MapGroup</span><span class="op">(</span><span class="st">&quot;/api/books&quot;</span><span class="op">).</span><span class="fu">WithTags</span><span class="op">(</span><span class="st">&quot;Books&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Замените у всех пяти обработчиков регистрацию и путь:</p>
+<ul>
+<li><code>app.MapGet("/api/books",</code> на <code>books.MapGet("/",</code>;</li>
+<li><code>app.MapGet("/api/books/{id:int}",</code> на <code>books.MapGet("/{id:int}",</code>;</li>
+<li><code>app.MapPost("/api/books",</code> на <code>books.MapPost("/",</code>;</li>
+<li><code>app.MapPut("/api/books/{id:int}",</code> на <code>books.MapPut("/{id:int}",</code>;</li>
+<li><code>app.MapDelete("/api/books/{id:int}",</code> на <code>books.MapDelete("/{id:int}",</code>.</li>
+</ul>
+<p>Тела обработчиков не меняются. Проверьте сборку:</p>
+<div class="sourceCode" id="cb48"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Practice11.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> При запущенном приложении:</p>
+<div class="sourceCode" id="cb49"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://localhost:5000/openapi/v1.json <span class="dt">\</span></span>
+<span id="cb49-2"><a href="#cb49-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool <span class="kw">|</span> <span class="fu">grep</span> <span class="st">&#39;&quot;/api&#39;</span></span></code></pre></div>
+<pre class="text"><code>        &quot;/api/books&quot;: {
+        &quot;/api/books/{id}&quot;: {</code></pre>
+<p>В браузере страница <a href="http://localhost:5000/openapi/v1.json" class="uri">http://localhost:5000/openapi/v1.json</a> показывает тот же документ целиком.</p>
+<p><strong>Проверка.</strong> Оба пути присутствуют, а операции внутри них - <code>get</code> для списка и <code>get</code>, <code>put</code>, <code>delete</code> для <code>/{id}</code> и <code>post</code> для коллекции. Повторите <code>curl</code> из шагов 4-6: адреса и коды ответов не изменились.</p>
+<p><strong>Скриншот.</strong> Пути, опубликованные в OpenAPI:</p>
+<figure>
+<img src="assets/screenshots/4-p11/step07-openapi.png" alt="Пути API из /openapi/v1.json" />
+<figcaption aria-hidden="true">Пути API из /openapi/v1.json</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> 404 на <code>/openapi/v1.json</code> означает, что среда не Development: <code>MapOpenApi</code> вызывается только внутри проверки <code>app.Environment.IsDevelopment()</code>. Двойной слэш в адресе (<code>/api/books//</code>) получается, если префикс группы и путь обработчика оба начинаются или заканчиваются слэшем - в группе префикс без слэша на конце, в обработчике путь начинается со слэша.</p>
+<h3 id="шаг-8.-напишите-интеграционные-тесты">Шаг 8. Напишите интеграционные тесты</h3>
+<p><strong>Зачем.</strong> Тесты через <code>WebApplicationFactory</code> проверяют весь конвейер: маршрутизацию, валидацию, EF Core и коды ответов. SQLite в памяти делает их детерминированными: каждый тест получает чистую базу с начальными данными и не требует запущенного сервера.</p>
+<p><strong>Выполните.</strong> В конце <code>Program.cs</code> добавьте строку, по которой фабрика находит точку входа приложения:</p>
+<div class="sourceCode" id="cb51"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">partial</span> <span class="kw">class</span> Program <span class="op">{</span> <span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice11.Tests/ApiFactory.cs</code>:</p>
+<div class="sourceCode" id="cb52"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">AspNetCore</span><span class="op">.</span><span class="fu">Hosting</span><span class="op">;</span></span>
+<span id="cb52-2"><a href="#cb52-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">AspNetCore</span><span class="op">.</span><span class="fu">Mvc</span><span class="op">.</span><span class="fu">Testing</span><span class="op">;</span></span>
+<span id="cb52-3"><a href="#cb52-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">Data</span><span class="op">.</span><span class="fu">Sqlite</span><span class="op">;</span></span>
+<span id="cb52-4"><a href="#cb52-4" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb52-5"><a href="#cb52-5" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">.</span><span class="fu">Infrastructure</span><span class="op">;</span></span>
+<span id="cb52-6"><a href="#cb52-6" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">Extensions</span><span class="op">.</span><span class="fu">DependencyInjection</span><span class="op">;</span></span>
+<span id="cb52-7"><a href="#cb52-7" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">Extensions</span><span class="op">.</span><span class="fu">DependencyInjection</span><span class="op">.</span><span class="fu">Extensions</span><span class="op">;</span></span>
+<span id="cb52-8"><a href="#cb52-8" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice11<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb52-9"><a href="#cb52-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-10"><a href="#cb52-10" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb52-11"><a href="#cb52-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-12"><a href="#cb52-12" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ApiFactory <span class="op">:</span> WebApplicationFactory<span class="op">&lt;</span>Program<span class="op">&gt;</span></span>
+<span id="cb52-13"><a href="#cb52-13" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb52-14"><a href="#cb52-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> SqliteConnection _connection<span class="op">;</span></span>
+<span id="cb52-15"><a href="#cb52-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-16"><a href="#cb52-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">ApiFactory</span><span class="op">()</span></span>
+<span id="cb52-17"><a href="#cb52-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb52-18"><a href="#cb52-18" aria-hidden="true" tabindex="-1"></a>        _connection <span class="op">=</span> <span class="kw">new</span> <span class="fu">SqliteConnection</span><span class="op">(</span><span class="st">&quot;Data Source=:memory:&quot;</span><span class="op">);</span></span>
+<span id="cb52-19"><a href="#cb52-19" aria-hidden="true" tabindex="-1"></a>        _connection<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb52-20"><a href="#cb52-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb52-21"><a href="#cb52-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-22"><a href="#cb52-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">ConfigureWebHost</span><span class="op">(</span>IWebHostBuilder builder<span class="op">)</span></span>
+<span id="cb52-23"><a href="#cb52-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb52-24"><a href="#cb52-24" aria-hidden="true" tabindex="-1"></a>        builder<span class="op">.</span><span class="fu">ConfigureServices</span><span class="op">(</span>services <span class="op">=&gt;</span></span>
+<span id="cb52-25"><a href="#cb52-25" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb52-26"><a href="#cb52-26" aria-hidden="true" tabindex="-1"></a>            services<span class="op">.</span><span class="fu">RemoveAll</span><span class="op">&lt;</span>DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;&gt;();</span></span>
+<span id="cb52-27"><a href="#cb52-27" aria-hidden="true" tabindex="-1"></a>            services<span class="op">.</span><span class="fu">RemoveAll</span><span class="op">&lt;</span>LibraryContext<span class="op">&gt;();</span></span>
+<span id="cb52-28"><a href="#cb52-28" aria-hidden="true" tabindex="-1"></a>            services<span class="op">.</span><span class="fu">RemoveAll</span><span class="op">&lt;</span></span>
+<span id="cb52-29"><a href="#cb52-29" aria-hidden="true" tabindex="-1"></a>                IDbContextOptionsConfiguration<span class="op">&lt;</span>LibraryContext<span class="op">&gt;&gt;();</span></span>
+<span id="cb52-30"><a href="#cb52-30" aria-hidden="true" tabindex="-1"></a>            services<span class="op">.</span><span class="fu">AddDbContext</span><span class="op">&lt;</span>LibraryContext<span class="op">&gt;(</span>options <span class="op">=&gt;</span></span>
+<span id="cb52-31"><a href="#cb52-31" aria-hidden="true" tabindex="-1"></a>                options<span class="op">.</span><span class="fu">UseSqlite</span><span class="op">(</span>_connection<span class="op">));</span></span>
+<span id="cb52-32"><a href="#cb52-32" aria-hidden="true" tabindex="-1"></a>        <span class="op">});</span></span>
+<span id="cb52-33"><a href="#cb52-33" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb52-34"><a href="#cb52-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-35"><a href="#cb52-35" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> HttpClient <span class="fu">CreateSeededClient</span><span class="op">()</span></span>
+<span id="cb52-36"><a href="#cb52-36" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb52-37"><a href="#cb52-37" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> <span class="fu">CreateClient</span><span class="op">();</span></span>
+<span id="cb52-38"><a href="#cb52-38" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> <span class="dt">var</span> scope <span class="op">=</span> Services<span class="op">.</span><span class="fu">CreateScope</span><span class="op">();</span></span>
+<span id="cb52-39"><a href="#cb52-39" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> db <span class="op">=</span> scope<span class="op">.</span><span class="fu">ServiceProvider</span></span>
+<span id="cb52-40"><a href="#cb52-40" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">GetRequiredService</span><span class="op">&lt;</span>LibraryContext<span class="op">&gt;();</span></span>
+<span id="cb52-41"><a href="#cb52-41" aria-hidden="true" tabindex="-1"></a>        db<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">EnsureDeleted</span><span class="op">();</span></span>
+<span id="cb52-42"><a href="#cb52-42" aria-hidden="true" tabindex="-1"></a>        db<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">EnsureCreated</span><span class="op">();</span></span>
+<span id="cb52-43"><a href="#cb52-43" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> client<span class="op">;</span></span>
+<span id="cb52-44"><a href="#cb52-44" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb52-45"><a href="#cb52-45" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-46"><a href="#cb52-46" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">Dispose</span><span class="op">(</span><span class="dt">bool</span> disposing<span class="op">)</span></span>
+<span id="cb52-47"><a href="#cb52-47" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb52-48"><a href="#cb52-48" aria-hidden="true" tabindex="-1"></a>        <span class="kw">base</span><span class="op">.</span><span class="fu">Dispose</span><span class="op">(</span>disposing<span class="op">);</span></span>
+<span id="cb52-49"><a href="#cb52-49" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>disposing<span class="op">)</span></span>
+<span id="cb52-50"><a href="#cb52-50" aria-hidden="true" tabindex="-1"></a>            _connection<span class="op">.</span><span class="fu">Dispose</span><span class="op">();</span></span>
+<span id="cb52-51"><a href="#cb52-51" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb52-52"><a href="#cb52-52" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice11.Tests/BooksApiTests.cs</code>:</p>
+<div class="sourceCode" id="cb53"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb53-1"><a href="#cb53-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Net</span><span class="op">;</span></span>
+<span id="cb53-2"><a href="#cb53-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Net</span><span class="op">.</span><span class="fu">Http</span><span class="op">.</span><span class="fu">Json</span><span class="op">;</span></span>
+<span id="cb53-3"><a href="#cb53-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Text</span><span class="op">.</span><span class="fu">Json</span><span class="op">.</span><span class="fu">Nodes</span><span class="op">;</span></span>
+<span id="cb53-4"><a href="#cb53-4" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice11<span class="op">.</span><span class="fu">Contracts</span><span class="op">;</span></span>
+<span id="cb53-5"><a href="#cb53-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-6"><a href="#cb53-6" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb53-7"><a href="#cb53-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-8"><a href="#cb53-8" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> BooksApiTests <span class="op">:</span> IClassFixture<span class="op">&lt;</span>ApiFactory<span class="op">&gt;</span></span>
+<span id="cb53-9"><a href="#cb53-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb53-10"><a href="#cb53-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> ApiFactory _factory<span class="op">;</span></span>
+<span id="cb53-11"><a href="#cb53-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-12"><a href="#cb53-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">BooksApiTests</span><span class="op">(</span>ApiFactory factory<span class="op">)</span> <span class="op">=&gt;</span> _factory <span class="op">=</span> factory<span class="op">;</span></span>
+<span id="cb53-13"><a href="#cb53-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-14"><a href="#cb53-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-15"><a href="#cb53-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">GetBooks_ReturnsSeededBooks</span><span class="op">()</span></span>
+<span id="cb53-16"><a href="#cb53-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-17"><a href="#cb53-17" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-18"><a href="#cb53-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-19"><a href="#cb53-19" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> books <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetFromJsonAsync</span><span class="op">&lt;</span>List<span class="op">&lt;</span>BookDto<span class="op">&gt;&gt;(</span></span>
+<span id="cb53-20"><a href="#cb53-20" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books&quot;</span><span class="op">);</span></span>
+<span id="cb53-21"><a href="#cb53-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-22"><a href="#cb53-22" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">NotNull</span><span class="op">(</span>books<span class="op">);</span></span>
+<span id="cb53-23"><a href="#cb53-23" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> books<span class="op">.</span><span class="fu">Count</span><span class="op">);</span></span>
+<span id="cb53-24"><a href="#cb53-24" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;CLR via C#&quot;</span><span class="op">,</span> books<span class="op">[</span><span class="dv">0</span><span class="op">].</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb53-25"><a href="#cb53-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-26"><a href="#cb53-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-27"><a href="#cb53-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-28"><a href="#cb53-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">GetBook_ExistingId_ReturnsBook</span><span class="op">()</span></span>
+<span id="cb53-29"><a href="#cb53-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-30"><a href="#cb53-30" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-31"><a href="#cb53-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-32"><a href="#cb53-32" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> book <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetFromJsonAsync</span><span class="op">&lt;</span>BookDto<span class="op">&gt;(</span></span>
+<span id="cb53-33"><a href="#cb53-33" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books/1&quot;</span><span class="op">);</span></span>
+<span id="cb53-34"><a href="#cb53-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-35"><a href="#cb53-35" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">NotNull</span><span class="op">(</span>book<span class="op">);</span></span>
+<span id="cb53-36"><a href="#cb53-36" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;CLR via C#&quot;</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb53-37"><a href="#cb53-37" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Jeffrey Richter&quot;</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Author</span><span class="op">);</span></span>
+<span id="cb53-38"><a href="#cb53-38" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-39"><a href="#cb53-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-40"><a href="#cb53-40" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-41"><a href="#cb53-41" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">GetBook_MissingId_Returns404</span><span class="op">()</span></span>
+<span id="cb53-42"><a href="#cb53-42" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-43"><a href="#cb53-43" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-44"><a href="#cb53-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-45"><a href="#cb53-45" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetAsync</span><span class="op">(</span><span class="st">&quot;/api/books/999&quot;</span><span class="op">);</span></span>
+<span id="cb53-46"><a href="#cb53-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-47"><a href="#cb53-47" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">NotFound</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-48"><a href="#cb53-48" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-49"><a href="#cb53-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-50"><a href="#cb53-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-51"><a href="#cb53-51" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CreateBook_Valid_Returns201AndLocation</span><span class="op">()</span></span>
+<span id="cb53-52"><a href="#cb53-52" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-53"><a href="#cb53-53" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-54"><a href="#cb53-54" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> request <span class="op">=</span> <span class="kw">new</span> <span class="fu">CreateBookRequest</span><span class="op">(</span></span>
+<span id="cb53-55"><a href="#cb53-55" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;The C# Programming Language&quot;</span><span class="op">,</span></span>
+<span id="cb53-56"><a href="#cb53-56" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;Anders Hejlsberg&quot;</span><span class="op">,</span> <span class="dv">2010</span><span class="op">,</span> <span class="st">&quot;978-0321741765&quot;</span><span class="op">);</span></span>
+<span id="cb53-57"><a href="#cb53-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-58"><a href="#cb53-58" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">PostAsJsonAsync</span><span class="op">(</span></span>
+<span id="cb53-59"><a href="#cb53-59" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books&quot;</span><span class="op">,</span> request<span class="op">);</span></span>
+<span id="cb53-60"><a href="#cb53-60" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-61"><a href="#cb53-61" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">Created</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-62"><a href="#cb53-62" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb53-63"><a href="#cb53-63" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books/4&quot;</span><span class="op">,</span> response<span class="op">.</span><span class="fu">Headers</span><span class="op">.</span><span class="fu">Location</span><span class="op">!.</span><span class="fu">ToString</span><span class="op">());</span></span>
+<span id="cb53-64"><a href="#cb53-64" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> created <span class="op">=</span> await response<span class="op">.</span><span class="fu">Content</span></span>
+<span id="cb53-65"><a href="#cb53-65" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ReadFromJsonAsync</span><span class="op">&lt;</span>BookDto<span class="op">&gt;();</span></span>
+<span id="cb53-66"><a href="#cb53-66" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">NotNull</span><span class="op">(</span>created<span class="op">);</span></span>
+<span id="cb53-67"><a href="#cb53-67" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">4</span><span class="op">,</span> created<span class="op">.</span><span class="fu">Id</span><span class="op">);</span></span>
+<span id="cb53-68"><a href="#cb53-68" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-69"><a href="#cb53-69" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> followUp <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetAsync</span><span class="op">(</span></span>
+<span id="cb53-70"><a href="#cb53-70" aria-hidden="true" tabindex="-1"></a>            response<span class="op">.</span><span class="fu">Headers</span><span class="op">.</span><span class="fu">Location</span><span class="op">);</span></span>
+<span id="cb53-71"><a href="#cb53-71" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">OK</span><span class="op">,</span> followUp<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-72"><a href="#cb53-72" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-73"><a href="#cb53-73" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-74"><a href="#cb53-74" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-75"><a href="#cb53-75" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CreateBook_EmptyTitle_Returns400</span><span class="op">()</span></span>
+<span id="cb53-76"><a href="#cb53-76" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-77"><a href="#cb53-77" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-78"><a href="#cb53-78" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> request <span class="op">=</span> <span class="kw">new</span> <span class="fu">CreateBookRequest</span><span class="op">(</span></span>
+<span id="cb53-79"><a href="#cb53-79" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;  &quot;</span><span class="op">,</span> <span class="st">&quot;Anders Hejlsberg&quot;</span><span class="op">,</span> <span class="dv">2010</span><span class="op">,</span> <span class="kw">null</span><span class="op">);</span></span>
+<span id="cb53-80"><a href="#cb53-80" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-81"><a href="#cb53-81" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">PostAsJsonAsync</span><span class="op">(</span></span>
+<span id="cb53-82"><a href="#cb53-82" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books&quot;</span><span class="op">,</span> request<span class="op">);</span></span>
+<span id="cb53-83"><a href="#cb53-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-84"><a href="#cb53-84" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">BadRequest</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-85"><a href="#cb53-85" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> problem <span class="op">=</span> await response<span class="op">.</span><span class="fu">Content</span></span>
+<span id="cb53-86"><a href="#cb53-86" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ReadFromJsonAsync</span><span class="op">&lt;</span>JsonObject<span class="op">&gt;();</span></span>
+<span id="cb53-87"><a href="#cb53-87" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> errors <span class="op">=</span> problem<span class="op">![</span><span class="st">&quot;errors&quot;</span><span class="op">]!.</span><span class="fu">AsObject</span><span class="op">();</span></span>
+<span id="cb53-88"><a href="#cb53-88" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>errors<span class="op">.</span><span class="fu">ContainsKey</span><span class="op">(</span><span class="st">&quot;title&quot;</span><span class="op">));</span></span>
+<span id="cb53-89"><a href="#cb53-89" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-90"><a href="#cb53-90" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-91"><a href="#cb53-91" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-92"><a href="#cb53-92" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CreateBook_YearOutOfRange_Returns400</span><span class="op">()</span></span>
+<span id="cb53-93"><a href="#cb53-93" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-94"><a href="#cb53-94" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-95"><a href="#cb53-95" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> request <span class="op">=</span> <span class="kw">new</span> <span class="fu">CreateBookRequest</span><span class="op">(</span></span>
+<span id="cb53-96"><a href="#cb53-96" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;Книга&quot;</span><span class="op">,</span> <span class="st">&quot;Автор&quot;</span><span class="op">,</span> <span class="dv">3000</span><span class="op">,</span> <span class="kw">null</span><span class="op">);</span></span>
+<span id="cb53-97"><a href="#cb53-97" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-98"><a href="#cb53-98" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">PostAsJsonAsync</span><span class="op">(</span></span>
+<span id="cb53-99"><a href="#cb53-99" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books&quot;</span><span class="op">,</span> request<span class="op">);</span></span>
+<span id="cb53-100"><a href="#cb53-100" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-101"><a href="#cb53-101" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">BadRequest</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-102"><a href="#cb53-102" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> problem <span class="op">=</span> await response<span class="op">.</span><span class="fu">Content</span></span>
+<span id="cb53-103"><a href="#cb53-103" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ReadFromJsonAsync</span><span class="op">&lt;</span>JsonObject<span class="op">&gt;();</span></span>
+<span id="cb53-104"><a href="#cb53-104" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> errors <span class="op">=</span> problem<span class="op">![</span><span class="st">&quot;errors&quot;</span><span class="op">]!.</span><span class="fu">AsObject</span><span class="op">();</span></span>
+<span id="cb53-105"><a href="#cb53-105" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>errors<span class="op">.</span><span class="fu">ContainsKey</span><span class="op">(</span><span class="st">&quot;year&quot;</span><span class="op">));</span></span>
+<span id="cb53-106"><a href="#cb53-106" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-107"><a href="#cb53-107" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-108"><a href="#cb53-108" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-109"><a href="#cb53-109" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">UpdateBook_Existing_Returns204AndSaves</span><span class="op">()</span></span>
+<span id="cb53-110"><a href="#cb53-110" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-111"><a href="#cb53-111" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-112"><a href="#cb53-112" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> request <span class="op">=</span> <span class="kw">new</span> <span class="fu">UpdateBookRequest</span><span class="op">(</span></span>
+<span id="cb53-113"><a href="#cb53-113" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;CLR via C# (4th edition)&quot;</span><span class="op">,</span> <span class="st">&quot;Jeffrey Richter&quot;</span><span class="op">,</span> <span class="dv">2012</span><span class="op">,</span></span>
+<span id="cb53-114"><a href="#cb53-114" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;978-0735667457&quot;</span><span class="op">);</span></span>
+<span id="cb53-115"><a href="#cb53-115" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-116"><a href="#cb53-116" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">PutAsJsonAsync</span><span class="op">(</span></span>
+<span id="cb53-117"><a href="#cb53-117" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books/1&quot;</span><span class="op">,</span> request<span class="op">);</span></span>
+<span id="cb53-118"><a href="#cb53-118" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-119"><a href="#cb53-119" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">NoContent</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-120"><a href="#cb53-120" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> book <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetFromJsonAsync</span><span class="op">&lt;</span>BookDto<span class="op">&gt;(</span></span>
+<span id="cb53-121"><a href="#cb53-121" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books/1&quot;</span><span class="op">);</span></span>
+<span id="cb53-122"><a href="#cb53-122" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;CLR via C# (4th edition)&quot;</span><span class="op">,</span> book<span class="op">!.</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb53-123"><a href="#cb53-123" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-124"><a href="#cb53-124" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-125"><a href="#cb53-125" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-126"><a href="#cb53-126" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">UpdateBook_MissingId_Returns404</span><span class="op">()</span></span>
+<span id="cb53-127"><a href="#cb53-127" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-128"><a href="#cb53-128" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-129"><a href="#cb53-129" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> request <span class="op">=</span> <span class="kw">new</span> <span class="fu">UpdateBookRequest</span><span class="op">(</span></span>
+<span id="cb53-130"><a href="#cb53-130" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;Книга&quot;</span><span class="op">,</span> <span class="st">&quot;Автор&quot;</span><span class="op">,</span> <span class="dv">2020</span><span class="op">,</span> <span class="kw">null</span><span class="op">);</span></span>
+<span id="cb53-131"><a href="#cb53-131" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-132"><a href="#cb53-132" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">PutAsJsonAsync</span><span class="op">(</span></span>
+<span id="cb53-133"><a href="#cb53-133" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;/api/books/999&quot;</span><span class="op">,</span> request<span class="op">);</span></span>
+<span id="cb53-134"><a href="#cb53-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-135"><a href="#cb53-135" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">NotFound</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-136"><a href="#cb53-136" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-137"><a href="#cb53-137" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-138"><a href="#cb53-138" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-139"><a href="#cb53-139" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">DeleteBook_Existing_Returns204AndRemoves</span><span class="op">()</span></span>
+<span id="cb53-140"><a href="#cb53-140" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-141"><a href="#cb53-141" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-142"><a href="#cb53-142" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-143"><a href="#cb53-143" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">DeleteAsync</span><span class="op">(</span><span class="st">&quot;/api/books/1&quot;</span><span class="op">);</span></span>
+<span id="cb53-144"><a href="#cb53-144" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-145"><a href="#cb53-145" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">NoContent</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-146"><a href="#cb53-146" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> check <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetAsync</span><span class="op">(</span><span class="st">&quot;/api/books/1&quot;</span><span class="op">);</span></span>
+<span id="cb53-147"><a href="#cb53-147" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">NotFound</span><span class="op">,</span> check<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-148"><a href="#cb53-148" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-149"><a href="#cb53-149" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-150"><a href="#cb53-150" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-151"><a href="#cb53-151" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">DeleteBook_MissingId_Returns404</span><span class="op">()</span></span>
+<span id="cb53-152"><a href="#cb53-152" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-153"><a href="#cb53-153" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb53-154"><a href="#cb53-154" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-155"><a href="#cb53-155" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">DeleteAsync</span><span class="op">(</span><span class="st">&quot;/api/books/999&quot;</span><span class="op">);</span></span>
+<span id="cb53-156"><a href="#cb53-156" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-157"><a href="#cb53-157" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">NotFound</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb53-158"><a href="#cb53-158" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-159"><a href="#cb53-159" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<div class="sourceCode" id="cb54"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ../..</span>
+<span id="cb54-2"><a href="#cb54-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test solutions/practice-11/Practice11.slnx <span class="at">--nologo</span></span></code></pre></div>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    10, Skipped:     0, Total:    10</code></pre>
+<p><strong>Проверка.</strong> Команда завершается с кодом 0. Отдельная группа:</p>
+<div class="sourceCode" id="cb56"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb56-1"><a href="#cb56-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test solutions/practice-11/Practice11.slnx <span class="dt">\</span></span>
+<span id="cb56-2"><a href="#cb56-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--filter</span> <span class="st">&quot;FullyQualifiedName~CreateBook&quot;</span></span></code></pre></div>
+<p>проходит 3 теста. Если запустить тесты при остановленном приложении, они всё равно проходят: сервер поднимается внутри теста.</p>
+<p><strong>Скриншот.</strong> Итоговый прогон тестов:</p>
+<figure>
+<img src="assets/screenshots/4-p11/step08-tests.png" alt="Прогон 10 интеграционных тестов" />
+<figcaption aria-hidden="true">Прогон 10 интеграционных тестов</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> <code>Program</code> не найден - добавлен ли <code>public partial class Program { }</code>. 404 во всех тестах означает, что <code>WebApplicationFactory</code> стартует приложение, но маршруты не совпадают: проверьте префикс группы. <code>SqliteException: no such table</code> - база в памяти создана после первого запроса или соединение закрылось: <code>_connection</code> должно жить всё время жизни фабрики, а <code>EnsureCreated</code> вызывается до запросов. <code>PendingModelChangesWarning</code> - модель изменилась после миграции: добавьте новую миграцию. Если тесты мешают друг другу, убедитесь, что каждый вызывает <code>CreateSeededClient</code> с <code>EnsureDeleted</code> и <code>EnsureCreated</code>.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Вариант выбирается по номеру бригады: <code>вариант = ((номер бригады - 1) mod 15) + 1</code>. Если номер бригады неизвестен или работу выполняет один студент, возьмите <code>((номер в журнале - 1) mod 15) + 1</code>: номера 1-15 дают сам номер, 16 - вариант 1, 17 - вариант 2 и так далее.</p>
+<p>Каждый вариант меняет одно свойство эталонного API. Общая часть (шаги 1-8) выполняется по тексту; критерий приёмки - конкретная команда или имя теста. Команды <code>curl</code> выполняются при запущенном приложении на <code>http://localhost:5000</code> и свежей базе с тремя книгами.</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Вариант</th>
+<th>Что изменить</th>
+<th>Критерий приёмки</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>Добавьте необязательное поле <code>Genre</code> (до 50 символов) в модель, DTO и валидатор</td>
+<td><code>curl -s http://localhost:5000/api/books/1</code> содержит <code>"genre": null</code>; POST с непустым жанром сохраняет его</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Добавьте необязательное <code>PageCount</code> с проверкой диапазона 1-2000</td>
+<td>Тест <code>CreateBook_PageCountOutOfRange_Returns400</code> зелёный, базовые тесты не сломаны</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Добавьте фильтр <code>GET /api/books?author=</code> без учёта регистра</td>
+<td><code>curl -s "http://localhost:5000/api/books?author=jon"</code> возвращает одну книгу</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Добавьте <code>GET /api/books/count</code> с числом книг</td>
+<td><code>curl -s http://localhost:5000/api/books/count</code> печатает <code>3</code></td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>Добавьте поиск <code>?q=</code> по названию и автору</td>
+<td><code>curl -s "http://localhost:5000/api/books?q=CLR"</code> возвращает одну книгу</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>Сортируйте список по названию вместо <code>Id</code></td>
+<td><code>dotnet test --filter "GetBooks_ReturnsSeededBooks"</code> зелёный после правки ожидания: первая книга - <code>ASP.NET Core in Action</code></td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>Сделайте удаление мягким: <code>IsDeleted</code> и глобальный фильтр <code>HasQueryFilter</code></td>
+<td>После DELETE <code>sqlite3 src/Practice11/library.db "select IsDeleted from Books where Id=1;"</code> печатает <code>1</code>, а GET <code>/api/books/1</code> - 404</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>Добавьте <code>PATCH /api/books/{id}/isbn</code> с телом <code>{"isbn":"..."}</code></td>
+<td><code>curl -s -o /dev/null -w "%{http_code}" -X PATCH http://localhost:5000/api/books/1/isbn -H "Content-Type: application/json" -d '{"isbn":"123"}'</code> печатает <code>204</code></td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>Добавьте пагинацию <code>?page=&amp;pageSize=</code></td>
+<td><code>curl -s "http://localhost:5000/api/books?page=2&amp;pageSize=2"</code> возвращает одну книгу; тест списка обновлён под страницу</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>Возвращайте 409 при POST с существующим ISBN</td>
+<td>Второй POST с тем же ISBN печатает <code>409</code>, а в таблице остаётся одна такая книга</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>Запретите год больше текущего</td>
+<td>Тест <code>CreateBook_FutureYear_Returns400</code> зелёный</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>Добавьте заголовок <code>X-Total-Count</code> к ответу списка</td>
+<td><code>curl -s -D - -o /dev/null http://localhost:5000/api/books</code> содержит <code>X-Total-Count: 3</code></td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>Добавьте <code>GET /health</code> с ответом <code>{"status":"Healthy"}</code></td>
+<td><code>curl -s http://localhost:5000/health</code> печатает <code>{"status":"Healthy"}</code></td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>Добавьте фильтр по диапазону лет <code>?yearFrom=&amp;yearTo=</code></td>
+<td><code>curl -s "http://localhost:5000/api/books?yearFrom=2020"</code> возвращает две книги</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>Сделайте так, чтобы DELETE возвращал удалённую книгу с кодом 200</td>
+<td><code>dotnet test --filter "DeleteBook_Existing_Returns204AndRemoves"</code> зелёный после переименования и правки теста на 200</td>
+</tr>
+</tbody>
+</table>
+<p>Примечания:</p>
+<ul>
+<li>Варианты 1-5, 8, 10-14 добавляют поведение и не ломают базовые тесты.</li>
+<li>Варианты 6, 9 и 15 меняют ответ, на который опирается базовый тест: обновите его ожидание, иначе <code>dotnet test</code> покраснеет.</li>
+<li>Варианты 1, 2, 7, 9 и 14 меняют модель или запрос: после правки создайте миграцию <code>dotnet ef migrations add VariantN --project src/Practice11</code> и примените её.</li>
+<li>Критерий приёмки с <code>curl</code> предполагает, что приложение запущено, а база содержит начальные данные. Если вы уже создавали и удаляли книги, пересоздайте базу: удалите <code>library.db</code> и выполните <code>dotnet ef database update --project src/Practice11</code>.</li>
+</ul>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Проект собирается, миграция применена, база создаётся с начальными данными</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>GET</code> списка и одной книги, 404 для отсутствующей</td>
+<td>15</td>
+</tr>
+<tr class="odd">
+<td><code>POST</code>: 201 с <code>Location</code>, валидация с 400</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<td><code>PUT</code>: 204 для существующей, 404 для отсутствующей</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td><code>DELETE</code>: 204 для существующей, 404 для отсутствующей</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>MapGroup</code> и DTO: сущность EF Core не отдаётся наружу</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>OpenAPI доступен и содержит все маршруты</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Интеграционные тесты через <code>WebApplicationFactory</code>, база в памяти</td>
+<td>15</td>
+</tr>
+<tr class="odd">
+<td>Все 10 тестов зелёные</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Отчёт по варианту и ответы на контрольные вопросы</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<td><strong>Итого</strong></td>
+<td><strong>100</strong></td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li><p><strong>Чем REST отличается от подхода «одна функция на каждую операцию» (RPC)?</strong> <strong>Ответ.</strong> В REST клиент работает с ресурсами по устойчивым адресам, а действие выражается стандартным HTTP-методом; сервер не хранит состояние диалога. В RPC адрес описывает функцию (<code>/getBook</code>, <code>/deleteBook</code>), и каждая операция придумывает свой контракт. REST проще кешировать, документировать и расширять.</p></li>
+<li><p><strong>Что означают «безопасный» и «идемпотентный» метод?</strong> <strong>Ответ.</strong> Безопасный метод не меняет состояние (<code>GET</code>). Идемпотентный метод при повторе оставляет сервер в том же состоянии (<code>PUT</code>, <code>DELETE</code>), хотя код ответа может отличаться: первый <code>DELETE</code> вернёт 204, второй - 404. <code>POST</code> не идемпотентен: два одинаковых запроса создадут две книги.</p></li>
+<li><p><strong>Зачем <code>POST</code> возвращает 201 и заголовок <code>Location</code>?</strong> <strong>Ответ.</strong> 201 сообщает, что ресурс создан, а <code>Location</code> даёт его адрес. Клиент не должен угадывать <code>id</code>: он читает созданную книгу по ссылке из ответа. Это особенно важно, когда <code>id</code> генерирует база.</p></li>
+<li><p><strong>Почему второй <code>DELETE</code> возвращает 404, если метод идемпотентен?</strong> <strong>Ответ.</strong> Идемпотентность относится к состоянию сервера, а не к коду ответа. После первого удаления книги нет, и второй запрос честно сообщает 404; состояние при этом не меняется. Некоторые API отвечают 204 на оба запроса - это тоже допустимо, если так описано в контракте.</p></li>
+<li><p><strong>Зачем нужны DTO, если EF Core уже умеет сериализовать сущность?</strong> <strong>Ответ.</strong> Сущность отражает таблицу и включает служебные поля (<code>AddedAt</code>), навигационные свойства и ограничения хранения. DTO задаёт публичный контракт: только нужные поля, отдельные типы для создания и обновления. Это защищает от over-posting (клиент не запишет <code>Id</code> или чужое поле) и от циклов сериализации.</p></li>
+<li><p><strong>Что делает <code>MapGroup</code> и зачем ему <code>WithTags</code>?</strong> <strong>Ответ.</strong> <code>MapGroup("/api/books")</code> создаёт группу маршрутов с общим префиксом: внутри неё пути пишутся относительно (<code>/</code>, <code>/{id:int}</code>). <code>WithTags("Books")</code> добавляет метку операции в OpenAPI, чтобы методы одного ресурса были собраны в одном разделе документации. На поведение HTTP это не влияет.</p></li>
+<li><p><strong>Почему интеграционные тесты используют <code>WebApplicationFactory</code> и SQLite в памяти, а не работающий сервер и файл базы?</strong> <strong>Ответ.</strong> Фабрика поднимает приложение в процессе теста по настоящему конвейеру ASP.NET Core, но без сети и порта: тест обращается к <code>HttpClient</code> напрямую к тестовому серверу. SQLite в памяти создаётся за миллисекунды, изолирована для теста и не оставляет файлов. Тест не зависит от того, запущен ли <code>dotnet run</code>, и не портит рабочую базу.</p></li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Решение лежит в <code>solutions/practice-11</code>, проекты - в <code>src/Practice11</code> и <code>tests/Practice11.Tests</code>.</li>
+<li>Файлы <code>library.db</code>, <code>library.db-shm</code>, <code>library.db-wal</code> и каталоги <code>bin</code>, <code>obj</code> не коммитятся.</li>
+<li>Тесты детерминированные: используют SQLite в памяти, не ходят в сеть и не требуют запущенного приложения.</li>
+<li>Строка подключения хранится в <code>appsettings.json</code>, а не в константе <code>Program.cs</code>.</li>
+<li>Отчёт по варианту содержит номер варианта, команду проверки и её вывод.</li>
+<li>Строки кода не длиннее 80 символов, как и в остальных материалах курса.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li><code>course/chapter-04/lecture-05.md</code> - лекция «Entity Framework Core. ORM для C#»: контекст, миграции, LINQ и отслеживание изменений.</li>
+<li><code>course/chapter-04/practice-09.md</code> - практика «Подходы Code First и Database First».</li>
+<li><code>course/chapter-04/practice-10.md</code> - практика «Конфигурирование базы данных»: Fluent API, сидирование и среды.</li>
+<li><a href="https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis" class="uri">https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis</a> - Minimal API в ASP.NET Core.</li>
+<li><a href="https://learn.microsoft.com/ef/core/" class="uri">https://learn.microsoft.com/ef/core/</a> - документация EF Core.</li>
+<li><a href="https://learn.microsoft.com/aspnet/core/test/integration-tests" class="uri">https://learn.microsoft.com/aspnet/core/test/integration-tests</a> - интеграционные тесты с <code>WebApplicationFactory</code>.</li>
+<li><a href="https://learn.microsoft.com/aspnet/core/fundamentals/openapi/" class="uri">https://learn.microsoft.com/aspnet/core/fundamentals/openapi/</a> - OpenAPI в ASP.NET Core.</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

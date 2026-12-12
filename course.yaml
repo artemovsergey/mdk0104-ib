@@ -10,12 +10,11 @@ course:
   semester: 5
   teacher: "Артёмов Сергей Владимирович"
   repo_slug: "mdk0104-ib243"
-  # База опубликованного сайта: нужна для абсолютных ссылок в README.
-  pages_base: "https://artemovsergey.github.io/mdk0104-ib243"
+  pages_base: ""
+  stack_source: "custom"
   stack: ["C#", ".NET", "Entity Framework Core", "ASP.NET Core"]
 
-# Ссылки на тестовую систему колледжа. `prd` для МДК 01.04 ИБ-243 принят
-# преподавателем 2026-12-08; значение 2004.
+# Ссылки на тестовую систему колледжа.
 testing:
   prep: "asv"
   group: "ib243"
@@ -23,9 +22,7 @@ testing:
   subject: "0907"
   prd: "2004"
 
-# Часы: total = theory + practice + selfstudy + course_design + consultation + exam.
-# Источник: КТП по МДК 01.04 (ИБ) на 5 семестр 2026/2027, группа ИБ-243:
-# 36 ч всего = 10 теории + 24 практики + 2 самостоятельных.
+# 36 ч = 10 теории + 24 практики + 2 самостоятельных.
 hours:
   total: 36
   theory: 10

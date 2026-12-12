@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Презентация к занятию 3-l4</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<section class="slide" id="slide-1">
+<h1 id="основы-многопоточности-и-асинхронности">Основы многопоточности и асинхронности</h1>
+<p>МДК 01.04 · ИБ-243 · занятие 3-l4 · 2 часа</p>
+</section>
+<section class="slide" id="slide-2">
+<h2 id="цель-предсказать-гонку-и-осознанно-выбрать-инструмент">Цель: предсказать гонку и осознанно выбрать инструмент</h2>
+<ul>
+<li>Объяснить разницу между процессом и потоком</li>
+<li>Предсказать гонку данных и защитить общий ресурс</li>
+<li>Осознанно выбрать между <code>Thread</code>, <code>Task</code> и <code>async/await</code></li>
+<li>Корректно отменить длительную операцию</li>
+</ul>
+</section>
+<section class="slide" id="slide-3">
+<h2 id="план-лекции">План лекции</h2>
+<ol type="1">
+<li>Процесс, поток и общая память</li>
+<li><code>Thread</code> и состояния потока</li>
+<li>Гонка данных</li>
+<li><code>lock</code>, <code>Monitor</code> и <code>Mutex</code></li>
+<li><code>Task</code> и пул потоков</li>
+<li><code>async/await</code> и <code>CancellationToken</code></li>
+</ol>
+</section>
+<section class="slide" id="slide-4">
+<h2 id="процесс-владеет-памятью-потоки-делят-её">Процесс владеет памятью, потоки делят её</h2>
+<ul>
+<li>Процесс — запущенная программа со своей памятью и ресурсами</li>
+<li>Поток — единица выполнения внутри процесса</li>
+<li>Потоки одного процесса видят общую кучу и статические поля</li>
+<li>У каждого потока свой стек, счётчик команд и регистры</li>
+<li>ОС переключает потоки по кванту времени</li>
+</ul>
+</section>
+<section class="slide" id="slide-5">
+<h2 id="потоки-делят-память-но-стек-у-каждого-свой">Потоки делят память, но стек у каждого свой</h2>
+<figure>
+<img src="assets/diagrams/3-l4/process-threads.svg" alt="Потоки внутри процесса делят общую память, но имеют свой стек" />
+<figcaption aria-hidden="true">Потоки внутри процесса делят общую память, но имеют свой стек</figcaption>
+</figure>
+<p>Схема 1. Что общего у потоков процесса и что у каждого своё.</p>
+</section>
+<section class="slide" id="slide-6">
+<h2 id="общая-статика-видна-обоим-потокам">Общая статика видна обоим потокам</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>shared <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Thread worker <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    shared <span class="op">=</span> <span class="dv">42</span><span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;поток: записал 42 в общую память&quot;</span><span class="op">);</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;main: видит shared = {shared}&quot;</span><span class="op">);</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-7">
+<h2 id="join-устанавливает-порядок-и-убирает-гонку"><code>Join</code> устанавливает порядок и убирает гонку</h2>
+<ul>
+<li><code>Start()</code> только ставит поток в очередь планировщика</li>
+<li>Без <code>Join</code> строка main могла напечататься раньше записи</li>
+<li>Тогда вы увидели бы 0: гонка чтения и записи</li>
+<li><code>Join()</code> останавливает main и ждёт завершения worker</li>
+<li>Когда именно поток получит процессор, решает ОС</li>
+</ul>
+</section>
+<section class="slide" id="slide-8">
+<h2 id="thread-управляет-потоком-ос-напрямую"><code>Thread</code> управляет потоком ОС напрямую</h2>
+<ul>
+<li>Класс <code>Thread</code> появился в .NET раньше <code>Task</code></li>
+<li>Под стек по умолчанию резервируется около мегабайта</li>
+<li>Переключение между потоками тратит время процессора</li>
+<li>Для редкой долгой работы приемлемо</li>
+<li>Для тысяч коротких операций — расточительно</li>
+</ul>
+</section>
+<section class="slide" id="slide-9">
+<h2 id="замыкание-захватывает-переменную-а-не-копию">Замыкание захватывает переменную, а не копию</h2>
+<ul>
+<li><code>ThreadStart</code> — метод без параметров и результата</li>
+<li><code>ParameterizedThreadStart</code> — метод с одним параметром <code>object</code></li>
+<li>Лямбда видит захваченную локальную переменную</li>
+<li><code>for</code>: переменная одна на весь цикл, все лямбды видят последнее значение</li>
+<li>Копируйте значение в локальную переменную перед запуском</li>
+<li><code>foreach</code> с C# 5 даёт свою переменную на итерацию</li>
+</ul>
+</section>
+<section class="slide" id="slide-10">
+<h2 id="isbackground-решает-переживёт-ли-поток-выход-из-main"><code>IsBackground</code> решает, переживёт ли поток выход из main</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> ManualResetEventSlim gate <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="kw">false</span><span class="op">);</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>Thread worker <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    gate<span class="op">.</span><span class="fu">Wait</span><span class="op">();</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span><span class="fu">IsBackground</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span></code></pre></div>
+<ul>
+<li><code>Wait()</code> блокирует поток, пока событие не откроют через <code>Set()</code></li>
+<li>Пока worker ждёт, он не занимает процессор</li>
+<li>Фоновый поток не мешает процессу завершиться</li>
+<li>Поток переднего плана удерживает процесс живым</li>
+</ul>
+</section>
+<section class="slide" id="slide-11">
+<h2 id="threadstate-возвращает-снимок-набора-флагов"><code>ThreadState</code> возвращает снимок набора флагов</h2>
+<ul>
+<li><code>Unstarted</code> — создан, но <code>Start</code> не вызывали</li>
+<li><code>Running</code> — выполняется</li>
+<li><code>WaitSleepJoin</code> — ждёт события, <code>Sleep</code> или <code>Join</code></li>
+<li><code>Stopped</code> — метод завершился</li>
+<li><code>Background</code> — дополнительный флаг фонового потока</li>
+<li>Значения комбинируются</li>
+</ul>
+</section>
+<section class="slide" id="slide-12">
+<h2 id="поток-проходит-через-состояния">Поток проходит через состояния</h2>
+<figure>
+<img src="assets/diagrams/3-l4/thread-states.svg" alt="Жизненный цикл потока: Unstarted, Running, WaitSleepJoin, Stopped" />
+<figcaption aria-hidden="true">Жизненный цикл потока: Unstarted, Running, WaitSleepJoin, Stopped</figcaption>
+</figure>
+<p>Схема 2. Состояния потока и переходы между ними.</p>
+</section>
+<section class="slide" id="slide-13">
+<h2 id="состояние-читают-в-цикле-а-не-один-раз">Состояние читают в цикле, а не один раз</h2>
+<div class="sourceCode" id="cb3"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;до Start: {worker.ThreadState}&quot;</span><span class="op">);</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="kw">while</span> <span class="op">((</span>worker<span class="op">.</span><span class="fu">ThreadState</span> <span class="op">&amp;</span> ThreadState<span class="op">.</span><span class="fu">WaitSleepJoin</span><span class="op">)</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    Thread<span class="op">.</span><span class="fu">Sleep</span><span class="op">(</span><span class="dv">1</span><span class="op">);</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в ожидании: {worker.ThreadState}&quot;</span><span class="op">);</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>gate<span class="op">.</span><span class="fu">Set</span><span class="op">();</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после Join: {worker.ThreadState}&quot;</span><span class="op">);</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-14">
+<h2 id="сравнивайте-состояние-через-маску">Сравнивайте состояние через маску</h2>
+<ul>
+<li><code>ThreadState</code> — перечисление с атрибутом флагов</li>
+<li>Побитовая <code>&amp;</code> проверяет нужный флаг</li>
+<li>Ошибка: <code>== ThreadState.Running</code> даёт <code>false</code> при <code>Background, Running</code></li>
+<li>Правильно: <code>(worker.ThreadState &amp; ThreadState.Running) != 0</code></li>
+<li>В отладчике те же состояния видны в окне потоков (ПК 1.3)</li>
+</ul>
+</section>
+<section class="slide" id="slide-15">
+<h2 id="гонка-данных-общий-доступ-без-синхронизации">Гонка данных: общий доступ без синхронизации</h2>
+<ul>
+<li>Потоки обращаются к общему значению</li>
+<li>Хотя бы одна операция — запись</li>
+<li><code>counter++</code> выглядит одной операцией, но это три шага</li>
+<li>Прочитать, прибавить единицу, записать обратно</li>
+<li>Поток может быть вытеснен между шагами</li>
+</ul>
+</section>
+<section class="slide" id="slide-16">
+<h2 id="барьер-гарантирует-потерянное-обновление">Барьер гарантирует потерянное обновление</h2>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">private</span> <span class="kw">static</span> <span class="dt">void</span> <span class="fu">BumpLost</span><span class="op">(</span>Barrier barrier<span class="op">)</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> copy <span class="op">=</span> lost<span class="op">;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    barrier<span class="op">.</span><span class="fu">SignalAndWait</span><span class="op">();</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    lost <span class="op">=</span> copy <span class="op">+</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<ul>
+<li>Оба потока прочитали 0 до записи</li>
+<li>Оба записали 1: одно обновление потеряно</li>
+<li>Без барьера порядок зависит от планировщика</li>
+<li>Поэтому в демонстрации всегда 1, а не «иногда 1, иногда 2»</li>
+</ul>
+</section>
+<section class="slide" id="slide-17">
+<h2 id="interlocked-делает-инкремент-атомарным"><code>Interlocked</code> делает инкремент атомарным</h2>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>atomic <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>Thread a1 <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span> Interlocked<span class="op">.</span><span class="fu">Increment</span><span class="op">(</span><span class="kw">ref</span> atomic<span class="op">));</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>Thread a2 <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span> Interlocked<span class="op">.</span><span class="fu">Increment</span><span class="op">(</span><span class="kw">ref</span> atomic<span class="op">));</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>a1<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>a2<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>a1<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>a2<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Interlocked: atomic = {atomic}&quot;</span><span class="op">);</span></span></code></pre></div>
+<ul>
+<li><code>Interlocked.Increment</code> — одна атомарная операция процессора</li>
+<li><code>lock</code> даёт взаимное исключение: второй поток ждёт</li>
+<li><code>Interlocked</code> дешевле для простой операции над числом</li>
+<li><code>lock</code> универсальнее для целой группы действий</li>
+</ul>
+</section>
+<section class="slide" id="slide-18">
+<h2 id="ошибка-volatile-не-спасает-счётчик">Ошибка: <code>volatile</code> не спасает счётчик</h2>
+<ul>
+<li><code>volatile</code> запрещает кэширование значения</li>
+<li>И переупорядочивание операций</li>
+<li>Но <code>counter++</code> не становится атомарным</li>
+<li>Два потока всё равно могут прочитать одно и то же число</li>
+</ul>
+</section>
+<section class="slide" id="slide-19">
+<h2 id="гонку-ловят-повторными-прогонами-и-инструментами">Гонку ловят повторными прогонами и инструментами</h2>
+<ul>
+<li>Гонка проявляется редко и не воспроизводится</li>
+<li>Повторные прогоны под нагрузкой</li>
+<li>Точки останова с условием</li>
+<li><code>dotnet-trace</code> и <code>dotnet-counters</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-20">
+<h2 id="lock-прячет-monitor.enter-и-monitor.exit"><code>lock</code> прячет <code>Monitor.Enter</code> и <code>Monitor.Exit</code></h2>
+<ul>
+<li>Компилятор оборачивает пару в <code>try/finally</code></li>
+<li>Блокировка освободится даже при исключении</li>
+<li>Объект блокировки — ссылочный тип, который никто снаружи не меняет</li>
+<li>Для этого заводят <code>private static readonly object gate = new();</code></li>
+<li><code>lock</code> умеет не только исключать, но и ждать условия</li>
+</ul>
+</section>
+<section class="slide" id="slide-21">
+<h2 id="критическая-секция-делает-счётчик-точным">Критическая секция делает счётчик точным</h2>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>workers<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> <span class="kw">new</span> <span class="fu">Thread</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> n <span class="op">&lt;</span> <span class="dv">25</span>_000<span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lock</span> <span class="op">(</span>gate<span class="op">)</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>            counter<span class="op">++;</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>workers<span class="op">[</span>i<span class="op">].</span><span class="fu">Start</span><span class="op">();</span></span></code></pre></div>
+<ul>
+<li>Четыре потока по 25 тысяч инкрементов дают ровно 100000</li>
+<li>Цена честности: потоки ждут друг друга</li>
+<li>Держите в секции только работу с общим состоянием</li>
+</ul>
+</section>
+<section class="slide" id="slide-22">
+<h2 id="monitor.wait-освобождает-блокировку-и-усыпляет-поток"><code>Monitor.Wait</code> освобождает блокировку и усыпляет поток</h2>
+<div class="sourceCode" id="cb7"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">lock</span> <span class="op">(</span>sync<span class="op">)</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">while</span> <span class="op">(</span>queue<span class="op">.</span><span class="fu">Count</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>        Monitor<span class="op">.</span><span class="fu">Wait</span><span class="op">(</span>sync<span class="op">);</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    item <span class="op">=</span> queue<span class="op">.</span><span class="fu">Dequeue</span><span class="op">();</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<ul>
+<li>Просыпается по <code>Pulse</code> или <code>PulseAll</code></li>
+<li>После сигнала снова захватывает блокировку</li>
+<li>Классическая модель производителя и потребителя</li>
+</ul>
+</section>
+<section class="slide" id="slide-23">
+<h2 id="while-вокруг-wait-а-не-if"><code>while</code> вокруг <code>Wait</code>, а не <code>if</code></h2>
+<ul>
+<li>Поток может проснуться, не получив условия</li>
+<li>Между сигналом и захватом блокировки элемент забирает другой</li>
+<li>Цикл заново проверяет условие</li>
+<li>Иначе <code>Dequeue</code> упадёт на пустой очереди</li>
+</ul>
+</section>
+<section class="slide" id="slide-24">
+<h2 id="mutex-работает-между-процессами"><code>Mutex</code> работает между процессами</h2>
+<div class="sourceCode" id="cb8"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Mutex mutex <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> first <span class="op">=</span> mutex<span class="op">.</span><span class="fu">WaitOne</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">Zero</span><span class="op">);</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> second <span class="op">=</span> mutex<span class="op">.</span><span class="fu">WaitOne</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">Zero</span><span class="op">);</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Mutex: первый захват {first}, повторный {second}&quot;</span><span class="op">);</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>mutex<span class="op">.</span><span class="fu">ReleaseMutex</span><span class="op">();</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>mutex<span class="op">.</span><span class="fu">ReleaseMutex</span><span class="op">();</span></span></code></pre></div>
+<ul>
+<li>Примитив операционной системы, а не только .NET</li>
+<li>Может быть именованным и виден другой программе</li>
+<li>Дороже <code>lock</code>, но пересекает границы процессов</li>
+<li>Реентерабелен и помнит владельца</li>
+</ul>
+</section>
+<section class="slide" id="slide-25">
+<h2 id="ошибки-lock-чужой-объект-и-взаимоблокировка">Ошибки <code>lock</code>: чужой объект и взаимоблокировка</h2>
+<ul>
+<li>Не блокируйте <code>this</code>, строковый литерал или тип</li>
+<li>Строки интернируются и совпадают в разных местах</li>
+<li><code>this</code> доступен снаружи, тип общий на весь процесс</li>
+<li>Заводите собственное приватное поле</li>
+<li>Deadlock: A держит первую блокировку и ждёт вторую, B наоборот</li>
+<li>Захватывайте блокировки в одном порядке и не вызывайте чужой код под ней</li>
+</ul>
+</section>
+<section class="slide" id="slide-26">
+<h2 id="task-описывает-работу-пул-переиспользует-потоки"><code>Task</code> описывает работу, пул переиспользует потоки</h2>
+<ul>
+<li>Пул потоков: готовые потоки берут задачи из очереди</li>
+<li>После выполнения поток возвращается в пул</li>
+<li><code>Task.Run</code> ставит работу в пул</li>
+<li><code>Task&lt;T&gt;</code> возвращает результат типа <code>T</code></li>
+<li><code>Task.WhenAll</code> ждёт набор задач</li>
+</ul>
+</section>
+<section class="slide" id="slide-27">
+<h2 id="whenall-сохраняет-порядок-результатов"><code>WhenAll</code> сохраняет порядок результатов</h2>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> first <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="fu">Sum</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> <span class="dv">10</span><span class="op">));</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> second <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="fu">Sum</span><span class="op">(</span><span class="dv">11</span><span class="op">,</span> <span class="dv">20</span><span class="op">));</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> third <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="fu">Sum</span><span class="op">(</span><span class="dv">21</span><span class="op">,</span> <span class="dv">30</span><span class="op">));</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span><span class="op">[]</span> results <span class="op">=</span> Task<span class="op">.</span><span class="fu">WhenAll</span><span class="op">(</span>first<span class="op">,</span> second<span class="op">,</span> third<span class="op">).</span><span class="fu">Result</span><span class="op">;</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;результаты: {string.Join(&quot;</span><span class="op">,</span> <span class="st">&quot;, results)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<ul>
+<li>Три суммы считаются параллельно</li>
+<li>Массив идёт в порядке передачи задач, а не завершения</li>
+<li><code>Result</code> блокирует поток до готовности</li>
+<li>В асинхронном коде так делать нельзя</li>
+</ul>
+</section>
+<section class="slide" id="slide-28">
+<h2 id="task.run-идёт-в-пул-new-thread-создаёт-поток"><code>Task.Run</code> идёт в пул, <code>new Thread</code> создаёт поток</h2>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>Task<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> pool <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsThreadPoolThread</span><span class="op">);</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Task.Run в пуле: {pool.Result}&quot;</span><span class="op">);</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> ownPool <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>Thread own <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span> ownPool <span class="op">=</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsThreadPoolThread</span><span class="op">);</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>own<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>own<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;new Thread в пуле: {ownPool}&quot;</span><span class="op">);</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-29">
+<h2 id="задача-проходит-статусы-поток-пула-переиспользуется">Задача проходит статусы, поток пула переиспользуется</h2>
+<ul>
+<li><code>Created</code> → <code>WaitingToRun</code> → <code>Running</code> → <code>RanToCompletion</code></li>
+<li><code>Faulted</code> — внутри было исключение</li>
+<li><code>Canceled</code> — после отмены</li>
+<li>Для коротких вычислений <code>Task.Run</code> предпочтительнее <code>new Thread</code></li>
+<li>Нет времени на создание и уничтожение потока ОС</li>
+</ul>
+</section>
+<section class="slide" id="slide-30">
+<h2 id="ошибка-fire-and-forget-теряет-исключение">Ошибка: fire and forget теряет исключение</h2>
+<ul>
+<li>Запустили задачу и не ждёте её</li>
+<li>Исключение сохранится внутри <code>Task</code> и потеряется</li>
+<li>Программа продолжит работу как ни в чём не бывало</li>
+<li>Сохраните задачу и обработайте завершение хотя бы через <code>await</code></li>
+</ul>
+</section>
+<section class="slide" id="slide-31">
+<h2 id="asyncawait-освобождает-поток-на-время-ожидания"><code>async/await</code> освобождает поток на время ожидания</h2>
+<ul>
+<li>Программа чаще ждёт: база, файл, сетевой запрос</li>
+<li>Держать поток в ожидании ввода-вывода бессмысленно</li>
+<li>Поток ничего не делает, но остаётся занятым</li>
+<li><code>async</code> не создаёт новый поток</li>
+</ul>
+</section>
+<section class="slide" id="slide-32">
+<h2 id="компилятор-превращает-метод-в-машину-состояний">Компилятор превращает метод в машину состояний</h2>
+<ul>
+<li>При <code>await</code> метод подписывается на завершение задачи</li>
+<li>Управление возвращается вызывающему коду</li>
+<li>Продолжение выполнится, когда задача завершится</li>
+<li>Для ввода-вывода работает механизм завершения ОС</li>
+<li>А не отдельный поток, который «стоит и ждёт»</li>
+</ul>
+</section>
+<section class="slide" id="slide-33">
+<h2 id="каждый-инструмент-решает-свою-задачу">Каждый инструмент решает свою задачу</h2>
+<figure>
+<img src="assets/diagrams/3-l4/thread-task-async.svg" alt="Thread создаёт поток, Task работает в пуле, async/await освобождает поток на время ожидания" />
+<figcaption aria-hidden="true">Thread создаёт поток, Task работает в пуле, async/await освобождает поток на время ожидания</figcaption>
+</figure>
+<p>Схема 3. Какую задачу решает каждый инструмент.</p>
+</section>
+<section class="slide" id="slide-34">
+<h2 id="продолжение-после-await-выполняет-поток-пула">Продолжение после <code>await</code> выполняет поток пула</h2>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> pooled <span class="op">=</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsThreadPoolThread</span><span class="op">;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;до await в пуле: {pooled}&quot;</span><span class="op">);</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>await Task<span class="op">.</span><span class="fu">Delay</span><span class="op">(</span><span class="dv">50</span><span class="op">);</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>pooled <span class="op">=</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsThreadPoolThread</span><span class="op">;</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после await в пуле: {pooled}&quot;</span><span class="op">);</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span><span class="op">[]</span> pages <span class="op">=</span> await Task<span class="op">.</span><span class="fu">WhenAll</span><span class="op">(</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Load</span><span class="op">(</span><span class="st">&quot;А&quot;</span><span class="op">,</span> <span class="dv">30</span><span class="op">),</span> <span class="fu">Load</span><span class="op">(</span><span class="st">&quot;Б&quot;</span><span class="op">,</span> <span class="dv">10</span><span class="op">),</span> <span class="fu">Load</span><span class="op">(</span><span class="st">&quot;В&quot;</span><span class="op">,</span> <span class="dv">20</span><span class="op">));</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;страницы: {string.Join(&quot;</span> <span class="st">&quot;, pages)}&quot;</span><span class="op">);</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-35">
+<h2 id="до-await-метод-идёт-на-main-после-на-пуле">До <code>await</code> метод идёт на main, после — на пуле</h2>
+<ul>
+<li>До первого <code>await</code> метод выполняется на потоке main</li>
+<li>Этот поток не из пула</li>
+<li>В консольной программе нет контекста синхронизации</li>
+<li>Продолжение может выполниться на любом потоке пула</li>
+<li><code>WhenAll</code> вернул страницы в порядке вызовов: А, Б, В</li>
+<li>Хотя Б завершится раньше А</li>
+</ul>
+</section>
+<section class="slide" id="slide-36">
+<h2 id="исключение-выбрасывается-в-момент-await">Исключение выбрасывается в момент <code>await</code></h2>
+<ul>
+<li><code>Fail</code> сохраняет исключение в задаче</li>
+<li><code>await</code> перевыбрасывает его</li>
+<li>Обычный <code>catch</code> ловит <code>InvalidOperationException</code></li>
+<li>Вывод: поймали: загрузка не удалась</li>
+</ul>
+</section>
+<section class="slide" id="slide-37">
+<h2 id="ошибки-async-блокировка-и-async-void">Ошибки async: блокировка и <code>async void</code></h2>
+<ul>
+<li><code>task.Result</code> или <code>task.Wait()</code> внутри асинхронного метода</li>
+<li>В UI это классический дедлок</li>
+<li>Поток ждёт задачу, а продолжение нужно на нём же</li>
+<li>Внутри async кода используйте <code>await</code></li>
+<li><code>async void</code> не возвращает задачу: нельзя дождаться и поймать</li>
+<li>Допустим только в обработчиках событий</li>
+</ul>
+</section>
+<section class="slide" id="slide-38">
+<h2 id="отмена-в-.net-кооперативная">Отмена в .NET кооперативная</h2>
+<ul>
+<li>Поток не убивают извне</li>
+<li>Иначе данные остались бы в несогласованном состоянии</li>
+<li>Поток проверяет флаг и завершается сам</li>
+<li><code>CancellationTokenSource</code> даёт <code>CancellationToken</code></li>
+<li>Токен передают в методы, которые умеют его слушать</li>
+</ul>
+</section>
+<section class="slide" id="slide-39">
+<h2 id="связанный-токен-отменяется-любым-родителем">Связанный токен отменяется любым родителем</h2>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> CancellationTokenSource cts <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> CancellationTokenSource timeout <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> CancellationTokenSource linked <span class="op">=</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>    CancellationTokenSource<span class="op">.</span><span class="fu">CreateLinkedTokenSource</span><span class="op">(</span>cts<span class="op">.</span><span class="fu">Token</span><span class="op">,</span> timeout<span class="op">.</span><span class="fu">Token</span><span class="op">);</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;до отмены: {linked.IsCancellationRequested}&quot;</span><span class="op">);</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>timeout<span class="op">.</span><span class="fu">Cancel</span><span class="op">();</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после timeout: {linked.IsCancellationRequested}&quot;</span><span class="op">);</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>cts<span class="op">.</span><span class="fu">Cancel</span><span class="op">();</span></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после cts: {linked.IsCancellationRequested}&quot;</span><span class="op">);</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-40">
+<h2 id="токен-проверяют-в-безопасных-точках">Токен проверяют в безопасных точках</h2>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">private</span> <span class="kw">static</span> async Task <span class="fu">Work</span><span class="op">(</span>CancellationToken token<span class="op">)</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">while</span> <span class="op">(</span><span class="kw">true</span><span class="op">)</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>        token<span class="op">.</span><span class="fu">ThrowIfCancellationRequested</span><span class="op">();</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Delay</span><span class="op">(</span><span class="dv">20</span><span class="op">,</span> token<span class="op">);</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+</section>
+<section class="slide" id="slide-41">
+<h2 id="отмена-штатное-завершение-а-не-сбой">Отмена — штатное завершение, а не сбой</h2>
+<ul>
+<li><code>ThrowIfCancellationRequested</code> бросает <code>OperationCanceledException</code></li>
+<li><code>Task.Delay(20, token)</code> прерывается сразу, а не через 20 мс</li>
+<li>Исключение отмены ловят отдельно от других ошибок</li>
+<li>В журнале она должна выглядеть иначе, чем падение</li>
+<li>Ошибка: принять токен и нигде его не проверять</li>
+<li>Проверяйте токен перед каждой длительной порцией работы</li>
+</ul>
+</section>
+<section class="slide" id="slide-42">
+<h2 id="кооперативная-отмена-оставляет-данные-согласованными">Кооперативная отмена оставляет данные согласованными</h2>
+<ul>
+<li>Поток завершается в безопасной точке</li>
+<li>Успевает освободить блокировки</li>
+<li>Данные остаются согласованными</li>
+<li>На занятии 13 вы будете отменять асинхронные операции</li>
+</ul>
+</section>
+<section class="slide" id="slide-43">
+<h2 id="связь-с-результатами-освоения">Связь с результатами освоения</h2>
+<ul>
+<li>ПК 1.3: состояния, гонки и отмена в отладке</li>
+<li>ОК 01: выбирать инструмент под задачу</li>
+<li><code>Thread</code> для долгого собственного потока</li>
+<li><code>Task</code> для вычислений, <code>async/await</code> для ввода-вывода</li>
+<li><code>Mutex</code> для межпроцессной синхронизации</li>
+</ul>
+</section>
+<section class="slide" id="slide-44">
+<h2 id="резюме-потоки-память-и-синхронизация">Резюме: потоки, память и синхронизация</h2>
+<ul>
+<li>Процесс владеет памятью, потоки делят её, но имеют свой стек</li>
+<li><code>Thread</code>: <code>Start</code> запускает, <code>Join</code> ждёт, <code>IsBackground</code> решает судьбу</li>
+<li><code>ThreadState</code> — набор флагов, сравнение через маску</li>
+<li>Гонка возникает при общем доступе без синхронизации</li>
+<li><code>lock</code> и <code>Monitor</code> защищают секцию, <code>Mutex</code> работает между процессами</li>
+</ul>
+</section>
+<section class="slide" id="slide-45">
+<h2 id="резюме-пул-async-и-отмена">Резюме: пул, async и отмена</h2>
+<ul>
+<li><code>Task</code> выполняет работу в пуле потоков</li>
+<li><code>Task.WhenAll</code> ждёт набор задач и сохраняет порядок</li>
+<li><code>async/await</code> не создаёт поток, а освобождает его</li>
+<li>Блокировать через <code>Result</code> внутри async нельзя</li>
+<li><code>CancellationToken</code> — кооперативная отмена</li>
+</ul>
+</section>
+<section class="slide" id="slide-46">
+<h2 id="вопросы-потоки-и-синхронизация">Вопросы: потоки и синхронизация</h2>
+<ol type="1">
+<li>Чем процесс отличается от потока?</li>
+<li>Почему без <code>Join</code> результат недетерминирован?</li>
+<li>Почему <code>ThreadState</code> сравнивают через маску?</li>
+<li>Почему <code>counter++</code> из двух потоков может дать 1?</li>
+<li>Почему <code>Monitor.Wait</code> ставят в <code>while</code>, а не в <code>if</code>?</li>
+</ol>
+</section>
+<section class="slide" id="slide-47">
+<h2 id="вопросы-task-async-и-отмена">Вопросы: Task, async и отмена</h2>
+<ol type="1">
+<li>Чем <code>Task.Run</code> отличается от <code>new Thread</code>?</li>
+<li>Что делает <code>await</code> с потоком?</li>
+<li>Почему <code>task.Result</code> в async коде опасен?</li>
+<li>Зачем проверять <code>CancellationToken</code> вручную?</li>
+<li>Что означает связанный токен?</li>
+</ol>
+</section>
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

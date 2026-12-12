@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Создание интерфейсов и абстрактных классов</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-9.-создание-интерфейсов-и-абстрактных-классов">Практическая работа 9. Создание интерфейсов и абстрактных классов</h1>
+<p><strong>Тема:</strong> интерфейсы, реализация нескольких контрактов, явная реализация, абстрактные классы и абстрактные члены, полиморфизм через интерфейсную ссылку, наследование интерфейсов, методы по умолчанию.</p>
+<p><strong>Аудитория:</strong> студенты группы ИБ-243, специальность 09.02.07 «Информационные системы и программирование».</p>
+<p><strong>Время:</strong> 2 часа.</p>
+<p><strong>Пререквизиты:</strong> лекция «Объектно-ориентированное программирование» (<code>course/chapter-02/lecture-03.md</code>), практические работы 7 и 8.</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Собрать консольное приложение и проект тестов, в которых модуль проверки безопасности узла описан двумя способами: интерфейсом как контрактом поведения и абстрактным классом как неполным базовым типом. Работа формирует ПК 1.3 «Выполнять отладку программных модулей с использованием специализированных программных средств» и ОК 09 «Пользоваться профессиональной документацией на государственном и иностранном языках»: вы читаете сообщения компилятора и документацию по интерфейсам, находите причину ошибки и проверяете поведение тестами.</p>
+<p>В результате вы:</p>
+<ul>
+<li>объявите интерфейс и реализуете его классом;</li>
+<li>реализуете одним классом два интерфейса;</li>
+<li>сделаете явную реализацию и увидите, какой член вызывается;</li>
+<li>объявите абстрактный класс с абстрактным членом;</li>
+<li>сравните интерфейс и абстрактный класс на уровне типов;</li>
+<li>соберёте полиморфный список ссылок интерфейсного типа;</li>
+<li>унаследуете интерфейс и переопределите метод по умолчанию;</li>
+<li>соберёте итоговый отчёт и прогоните все тесты.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>Решение <code>Practice05.slnx</code> из двух проектов: консольного <code>src/Practice05</code> и тестового <code>tests/Practice05.Tests</code>.</p>
+<pre class="text"><code>practice-05/
+├── Practice05.slnx
+├── src/Practice05/
+│   ├── Practice05.csproj
+│   ├── ISecurityCheck.cs
+│   ├── IReportable.cs
+│   ├── IDeepScan.cs
+│   ├── PortScanCheck.cs
+│   ├── PasswordPolicyCheck.cs
+│   ├── SecurityControl.cs
+│   ├── FilePermissionCheck.cs
+│   └── Program.cs
+└── tests/Practice05.Tests/
+    ├── Practice05.Tests.csproj
+    └── SecurityCheckTests.cs</code></pre>
+<p>К концу работы <code>dotnet test</code> показывает 23 зелёных теста, а <code>dotnet run</code> печатает результаты трёх проверок и два отчёта по ним.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p>Интерфейс описывает контракт: набор сигнатур без состояния и реализации. Класс, который его реализует, обязуется предоставить все члены. Переменная интерфейсного типа может ссылаться на любой объект, который этот контракт выполняет. Один класс может реализовать несколько интерфейсов, поэтому интерфейс удобен там, где общее поведение не связано с общим состоянием.</p>
+<p>Абстрактный класс описывает неполный базовый тип: его нельзя создать напрямую, но можно наследовать. Абстрактный член объявляет сигнатуру без тела, и каждый конкретный наследник обязан дать реализацию. В отличие от интерфейса, абстрактный класс может хранить поля, иметь конструктор и предлагать готовые методы, которые пользуются абстрактными частями.</p>
+<p>Если два интерфейса объявляют член с одинаковой сигнатурой, класс реализует их явно: <code>string IReportable.Describe()</code>. Такой член доступен только через ссылку соответствующего интерфейса, а не через ссылку класса. Наследование интерфейсов (<code>IDeepScan : ISecurityCheck</code>) расширяет контракт, а метод по умолчанию в интерфейсе даёт готовую реализацию, которую класс может переопределить. Подробнее эти темы разобраны в разделах 4–6 лекции <code>course/chapter-02/lecture-03.md</code>.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-создайте-решение-и-объявите-интерфейс-isecuritycheck">Шаг 1. Создайте решение и объявите интерфейс <code>ISecurityCheck</code></h3>
+<p><strong>Зачем.</strong> Нужен каркас из консольного проекта и проекта тестов, а затем первый контракт: проверка безопасности умеет назвать себя, знает объект проверки, выполняет правило и описывает его. Пока это только интерфейс, но его уже можно реализовать классом и проверить тестом.</p>
+<p><strong>Выполните.</strong></p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> practice-05</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> practice-05</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice05</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-n</span> Practice05 <span class="at">-o</span> src/Practice05</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-n</span> Practice05.Tests <span class="at">-o</span> tests/Practice05.Tests</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice05.slnx add src/Practice05/Practice05.csproj</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice05.slnx add tests/Practice05.Tests/Practice05.Tests.csproj</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice05.Tests/Practice05.Tests.csproj <span class="dt">\</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    reference src/Practice05/Practice05.csproj</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice05.Tests/UnitTest1.cs</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Practice05.slnx</span></code></pre></div>
+<p>Шаблоны сообщают о создании решения и проектов. Сборка заканчивается так:</p>
+<pre class="text"><code>Build succeeded.
+    0 Warning(s)
+    0 Error(s)</code></pre>
+<p>Время сборки у вас будет другим.</p>
+<p>Создайте <code>src/Practice05/ISecurityCheck.cs</code>:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">interface</span> ISecurityCheck</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> Name <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> Target <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> <span class="fu">Run</span><span class="op">();</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> <span class="fu">Describe</span><span class="op">();</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice05/PortScanCheck.cs</code>:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PortScanCheck <span class="op">:</span> ISecurityCheck</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> <span class="dt">int</span><span class="op">[]</span> forbiddenPorts<span class="op">;</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="dt">string</span> target<span class="op">,</span> <span class="kw">params</span> <span class="dt">int</span><span class="op">[]</span> forbiddenPorts<span class="op">)</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>        Target <span class="op">=</span> target<span class="op">;</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">forbiddenPorts</span> <span class="op">=</span> forbiddenPorts<span class="op">;</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Name <span class="op">=&gt;</span> <span class="st">&quot;Сканирование портов&quot;</span><span class="op">;</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Target <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span> <span class="fu">Run</span><span class="op">()</span></span>
+<span id="cb5-18"><a href="#cb5-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-19"><a href="#cb5-19" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span><span class="op">[]</span> parts <span class="op">=</span> Target<span class="op">.</span><span class="fu">Split</span><span class="op">(</span></span>
+<span id="cb5-20"><a href="#cb5-20" aria-hidden="true" tabindex="-1"></a>            <span class="ch">&#39;,&#39;</span><span class="op">,</span></span>
+<span id="cb5-21"><a href="#cb5-21" aria-hidden="true" tabindex="-1"></a>            StringSplitOptions<span class="op">.</span><span class="fu">RemoveEmptyEntries</span></span>
+<span id="cb5-22"><a href="#cb5-22" aria-hidden="true" tabindex="-1"></a>                <span class="op">|</span> StringSplitOptions<span class="op">.</span><span class="fu">TrimEntries</span><span class="op">);</span></span>
+<span id="cb5-23"><a href="#cb5-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-24"><a href="#cb5-24" aria-hidden="true" tabindex="-1"></a>        <span class="kw">foreach</span> <span class="op">(</span><span class="dt">string</span> part <span class="kw">in</span> parts<span class="op">)</span></span>
+<span id="cb5-25"><a href="#cb5-25" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(</span><span class="dt">int</span><span class="op">.</span><span class="fu">TryParse</span><span class="op">(</span>part<span class="op">,</span> <span class="kw">out</span> <span class="dt">int</span> port<span class="op">)</span></span>
+<span id="cb5-27"><a href="#cb5-27" aria-hidden="true" tabindex="-1"></a>                <span class="op">&amp;&amp;</span> forbiddenPorts<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span>port<span class="op">))</span></span>
+<span id="cb5-28"><a href="#cb5-28" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb5-29"><a href="#cb5-29" aria-hidden="true" tabindex="-1"></a>                <span class="kw">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb5-30"><a href="#cb5-30" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb5-31"><a href="#cb5-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb5-32"><a href="#cb5-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-33"><a href="#cb5-33" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb5-34"><a href="#cb5-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-35"><a href="#cb5-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-36"><a href="#cb5-36" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Name}: {Target}&quot;</span><span class="op">;</span></span>
+<span id="cb5-37"><a href="#cb5-37" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>PortScanCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;22,80,443&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">);</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{check.Describe()} -&gt; {check.Run()}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice05.Tests/SecurityCheckTests.cs</code>:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PortScanCheckTests</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Constructor_ZapominaetImyaITsel</span><span class="op">()</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>        PortScanCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;22,80&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">);</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Сканирование портов&quot;</span><span class="op">,</span> check<span class="op">.</span><span class="fu">Name</span><span class="op">);</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;22,80&quot;</span><span class="op">,</span> check<span class="op">.</span><span class="fu">Target</span><span class="op">);</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_BezZapreshchennyhPortov_Prohodit</span><span class="op">()</span></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>        PortScanCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;22,80,443&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">);</span></span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>check<span class="op">.</span><span class="fu">Run</span><span class="op">());</span></span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb7-23"><a href="#cb7-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_SZapreshchennymPortom_NeProhodit</span><span class="op">()</span></span>
+<span id="cb7-24"><a href="#cb7-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb7-25"><a href="#cb7-25" aria-hidden="true" tabindex="-1"></a>        PortScanCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;22,23&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">);</span></span>
+<span id="cb7-26"><a href="#cb7-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-27"><a href="#cb7-27" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>check<span class="op">.</span><span class="fu">Run</span><span class="op">());</span></span>
+<span id="cb7-28"><a href="#cb7-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-29"><a href="#cb7-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> <code>dotnet run --project src/Practice05</code> выводит:</p>
+<pre class="text"><code>Сканирование портов: 22,80,443 -&gt; True</code></pre>
+<p><code>dotnet test Practice05.slnx</code> заканчивается строкой:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3</code></pre>
+<p><strong>Проверка.</strong> Сборка прошла с кодом 0, программа напечатала имя проверки и результат, все три теста зелёные.</p>
+<p><strong>Скриншот.</strong> Не снимается: результат шага виден в выводе сборки и тестов.</p>
+<p><strong>Если пошло не так.</strong> Если <code>dotnet</code> не найден, установите .NET SDK 10 и перезапустите терминал. Если шаблон создал <code>Practice05.sln</code> вместо <code>Practice05.slnx</code>, подставляйте это имя во все команды. Если тест не видит <code>PortScanCheck</code>, проверьте ссылку на проект приложения и пространство имён <code>Practice05</code> в обоих файлах.</p>
+<h3 id="шаг-2.-реализуйте-одним-классом-два-интерфейса">Шаг 2. Реализуйте одним классом два интерфейса</h3>
+<p><strong>Зачем.</strong> У проверки пароля два разных потребителя: модуль проверок ждёт от неё <code>ISecurityCheck</code>, а сборщик отчётов — <code>IReportable</code>. Класс может удовлетворить оба контракта одновременно, и это не требует наследования.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice05/IReportable.cs</code>:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">interface</span> IReportable</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> <span class="fu">Describe</span><span class="op">();</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice05/PasswordPolicyCheck.cs</code>:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PasswordPolicyCheck <span class="op">:</span> ISecurityCheck<span class="op">,</span> IReportable</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="dt">string</span> target<span class="op">)</span> <span class="op">=&gt;</span> Target <span class="op">=</span> target<span class="op">;</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Name <span class="op">=&gt;</span> <span class="st">&quot;Политика паролей&quot;</span><span class="op">;</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Target <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span> <span class="fu">Run</span><span class="op">()</span> <span class="op">=&gt;</span> Target<span class="op">.</span><span class="fu">Length</span> <span class="op">&gt;=</span> <span class="dv">8</span> <span class="op">&amp;&amp;</span> Target<span class="op">.</span><span class="fu">Any</span><span class="op">(</span><span class="dt">char</span><span class="op">.</span><span class="fu">IsDigit</span><span class="op">);</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Name}: минимум 8 символов и цифра&quot;</span><span class="op">;</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>PortScanCheck port <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;22,80,443&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">);</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{port.Describe()} -&gt; {port.Run()}&quot;</span><span class="op">);</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>PasswordPolicyCheck password <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">);</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{password.Describe()} -&gt; {password.Run()}&quot;</span><span class="op">);</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>IReportable report <span class="op">=</span> password<span class="op">;</span></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;это отчёт: {report.Describe().Length &gt; 0}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Допишите в <code>SecurityCheckTests.cs</code> тесты политики паролей:</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PasswordPolicyCheckTests</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">YavlyaetsyaDvumyaKontraktami</span><span class="op">()</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>        PasswordPolicyCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">);</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">IsAssignableFrom</span><span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;(</span>check<span class="op">);</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">IsAssignableFrom</span><span class="op">&lt;</span>IReportable<span class="op">&gt;(</span>check<span class="op">);</span></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_KorotkiyParol_NeProhodit</span><span class="op">()</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a>        PasswordPolicyCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;qwerty&quot;</span><span class="op">);</span></span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>check<span class="op">.</span><span class="fu">Run</span><span class="op">());</span></span>
+<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-20"><a href="#cb13-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb13-21"><a href="#cb13-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_DlinnyySParolem_Prohodit</span><span class="op">()</span></span>
+<span id="cb13-22"><a href="#cb13-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb13-23"><a href="#cb13-23" aria-hidden="true" tabindex="-1"></a>        PasswordPolicyCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">);</span></span>
+<span id="cb13-24"><a href="#cb13-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-25"><a href="#cb13-25" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>check<span class="op">.</span><span class="fu">Run</span><span class="op">());</span></span>
+<span id="cb13-26"><a href="#cb13-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-27"><a href="#cb13-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-28"><a href="#cb13-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb13-29"><a href="#cb13-29" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Describe_ChezISecurityCheck_DaetPravilo</span><span class="op">()</span></span>
+<span id="cb13-30"><a href="#cb13-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb13-31"><a href="#cb13-31" aria-hidden="true" tabindex="-1"></a>        ISecurityCheck check <span class="op">=</span> <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">);</span></span>
+<span id="cb13-32"><a href="#cb13-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-33"><a href="#cb13-33" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;8 символов&quot;</span><span class="op">,</span> check<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb13-34"><a href="#cb13-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-35"><a href="#cb13-35" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает:</p>
+<pre class="text"><code>Сканирование портов: 22,80,443 -&gt; True
+Политика паролей: минимум 8 символов и цифра -&gt; True
+это отчёт: True</code></pre>
+<p><code>dotnet test Practice05.slnx</code> показывает семь зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     7, Skipped:     0, Total:     7</code></pre>
+<p><strong>Проверка.</strong> <code>PasswordPolicyCheck</code> приводится и к <code>ISecurityCheck</code>, и к <code>IReportable</code>, короткий пароль не проходит, длинный с цифрой проходит.</p>
+<p><strong>Скриншот.</strong> Не требуется: два контракта видны в проверках типов и тестах.</p>
+<p><strong>Если пошло не так.</strong> Если компилятор пишет, что класс не реализует член <code>IReportable</code>, проверьте, что <code>Describe</code> объявлен <code>public</code> и его сигнатура совпадает. Если <code>Assert.IsAssignableFrom</code> не компилируется, проверьте ссылку на проект приложения в тестовом проекте.</p>
+<h3 id="шаг-3.-сделайте-явную-реализацию-интерфейса">Шаг 3. Сделайте явную реализацию интерфейса</h3>
+<p><strong>Зачем.</strong> Два интерфейса требуют <code>Describe</code> с разным смыслом: проверка описывает своё правило, а отчёт сообщает результат последнего запуска. Явная реализация позволяет классу иметь обе версии: публичную и доступную только через <code>IReportable</code>.</p>
+<p><strong>Выполните.</strong> Замените <code>src/Practice05/PasswordPolicyCheck.cs</code>:</p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PasswordPolicyCheck <span class="op">:</span> ISecurityCheck<span class="op">,</span> IReportable</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">bool</span><span class="op">?</span> lastResult<span class="op">;</span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="dt">string</span> target<span class="op">)</span> <span class="op">=&gt;</span> Target <span class="op">=</span> target<span class="op">;</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Name <span class="op">=&gt;</span> <span class="st">&quot;Политика паролей&quot;</span><span class="op">;</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Target <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span> <span class="fu">Run</span><span class="op">()</span></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>        lastResult <span class="op">=</span> Target<span class="op">.</span><span class="fu">Length</span> <span class="op">&gt;=</span> <span class="dv">8</span> <span class="op">&amp;&amp;</span> Target<span class="op">.</span><span class="fu">Any</span><span class="op">(</span><span class="dt">char</span><span class="op">.</span><span class="fu">IsDigit</span><span class="op">);</span></span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> lastResult<span class="op">.</span><span class="fu">Value</span><span class="op">;</span></span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-19"><a href="#cb16-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Name}: минимум 8 символов и цифра&quot;</span><span class="op">;</span></span>
+<span id="cb16-20"><a href="#cb16-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> IReportable<span class="op">.</span><span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span></span>
+<span id="cb16-22"><a href="#cb16-22" aria-hidden="true" tabindex="-1"></a>        lastResult <span class="kw">is</span> <span class="kw">null</span></span>
+<span id="cb16-23"><a href="#cb16-23" aria-hidden="true" tabindex="-1"></a>            <span class="op">?</span> $<span class="st">&quot;{Name}: проверка не запускалась&quot;</span></span>
+<span id="cb16-24"><a href="#cb16-24" aria-hidden="true" tabindex="-1"></a>            <span class="op">:</span> $<span class="st">&quot;{Name}: {(lastResult.Value ? &quot;</span>пройдена<span class="st">&quot; : &quot;</span>нарушение<span class="st">&quot;)}&quot;</span><span class="op">;</span></span>
+<span id="cb16-25"><a href="#cb16-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>PasswordPolicyCheck password <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;qwerty&quot;</span><span class="op">);</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>ISecurityCheck check <span class="op">=</span> password<span class="op">;</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>IReportable report <span class="op">=</span> password<span class="op">;</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;через класс: {password.Describe()}&quot;</span><span class="op">);</span></span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;через ISecurityCheck: {check.Describe()}&quot;</span><span class="op">);</span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;до запуска: {report.Describe()}&quot;</span><span class="op">);</span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>password<span class="op">.</span><span class="fu">Run</span><span class="op">();</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после запуска: {report.Describe()}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Допишите тесты явной реализации:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ExplicitInterfaceTests</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Opisanie_CherezRaznyeInterfeysy_Raznoe</span><span class="op">()</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>        PasswordPolicyCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">);</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>        check<span class="op">.</span><span class="fu">Run</span><span class="op">();</span></span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> fromClass <span class="op">=</span> check<span class="op">.</span><span class="fu">Describe</span><span class="op">();</span></span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> fromReport <span class="op">=</span> <span class="op">((</span>IReportable<span class="op">)</span>check<span class="op">).</span><span class="fu">Describe</span><span class="op">();</span></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">NotEqual</span><span class="op">(</span>fromClass<span class="op">,</span> fromReport<span class="op">);</span></span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;пройдена&quot;</span><span class="op">,</span> fromReport<span class="op">);</span></span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Otchet_DoZapuska_GovoritChtoProverkiNeBylo</span><span class="op">()</span></span>
+<span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-19"><a href="#cb18-19" aria-hidden="true" tabindex="-1"></a>        PasswordPolicyCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">);</span></span>
+<span id="cb18-20"><a href="#cb18-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-21"><a href="#cb18-21" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> report <span class="op">=</span> <span class="op">((</span>IReportable<span class="op">)</span>check<span class="op">).</span><span class="fu">Describe</span><span class="op">();</span></span>
+<span id="cb18-22"><a href="#cb18-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-23"><a href="#cb18-23" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;не запускалась&quot;</span><span class="op">,</span> report<span class="op">);</span></span>
+<span id="cb18-24"><a href="#cb18-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-25"><a href="#cb18-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает четыре строки:</p>
+<pre class="text"><code>через класс: Политика паролей: минимум 8 символов и цифра
+через ISecurityCheck: Политика паролей: минимум 8 символов и цифра
+до запуска: Политика паролей: проверка не запускалась
+после запуска: Политика паролей: нарушение</code></pre>
+<p><code>dotnet test Practice05.slnx</code> показывает девять зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     9, Skipped:     0, Total:     9</code></pre>
+<p><strong>Проверка.</strong> <code>password.Describe()</code> и <code>check.Describe()</code> дают описание правила, <code>report.Describe()</code> до запуска сообщает, что проверки не было, а после запуска короткого пароля пишет «нарушение».</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/2-p5/step-03-yavnaya-realizaciya.png" alt="Явная реализация интерфейса" />
+<figcaption aria-hidden="true">Явная реализация интерфейса</figcaption>
+</figure>
+<p><em>Рисунок 1. <code>dotnet run</code>: публичный <code>Describe</code> и явный <code>IReportable.Describe</code> дают разные строки.</em></p>
+<p><strong>Если пошло не так.</strong> Если <code>report.Describe()</code> не компилируется, проверьте, что переменная объявлена как <code>IReportable</code>, а не как <code>PasswordPolicyCheck</code>. Если обе строки совпадают, явная реализация записана без имени интерфейса: <code>string Describe()</code> вместо <code>string IReportable.Describe()</code>. Если отчёт до запуска пуст, поле <code>lastResult</code> имеет тип <code>bool</code> вместо <code>bool?</code> и по умолчанию равно <code>false</code>.</p>
+<h3 id="шаг-4.-объявите-абстрактный-класс-с-абстрактным-членом">Шаг 4. Объявите абстрактный класс с абстрактным членом</h3>
+<p><strong>Зачем.</strong> У семейства проверок есть общее состояние (имя и объект) и общий сценарий (<code>Verdict</code>), но вес и само правило каждый вид определяет сам. Абстрактный класс хранит общую часть, а абстрактные члены обязывают наследника дописать недостающее.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice05/SecurityControl.cs</code>:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">abstract</span> <span class="kw">class</span> SecurityControl <span class="op">:</span> ISecurityCheck</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="fu">SecurityControl</span><span class="op">(</span><span class="dt">string</span> name<span class="op">,</span> <span class="dt">string</span> target<span class="op">)</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>        Name <span class="op">=</span> name<span class="op">;</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>        Target <span class="op">=</span> target<span class="op">;</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Name <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Target <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">abstract</span> <span class="dt">int</span> Weight <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">abstract</span> <span class="dt">bool</span> <span class="fu">Run</span><span class="op">();</span></span>
+<span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Name}: вес {Weight}&quot;</span><span class="op">;</span></span>
+<span id="cb21-20"><a href="#cb21-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-21"><a href="#cb21-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Verdict</span><span class="op">()</span> <span class="op">=&gt;</span> <span class="fu">Run</span><span class="op">()</span> <span class="op">?</span> <span class="st">&quot;OK&quot;</span> <span class="op">:</span> <span class="st">&quot;ALERT&quot;</span><span class="op">;</span></span>
+<span id="cb21-22"><a href="#cb21-22" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice05/FilePermissionCheck.cs</code>:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FilePermissionCheck <span class="op">:</span> SecurityControl<span class="op">,</span> IReportable</span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">FilePermissionCheck</span><span class="op">(</span><span class="dt">string</span> target<span class="op">)</span></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span><span class="st">&quot;Права на файлы&quot;</span><span class="op">,</span> target<span class="op">)</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb22-8"><a href="#cb22-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb22-9"><a href="#cb22-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-10"><a href="#cb22-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">int</span> Weight <span class="op">=&gt;</span> <span class="dv">3</span><span class="op">;</span></span>
+<span id="cb22-11"><a href="#cb22-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">bool</span> <span class="fu">Run</span><span class="op">()</span></span>
+<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb22-14"><a href="#cb22-14" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>Target<span class="op">.</span><span class="fu">Length</span> <span class="op">!=</span> <span class="dv">9</span><span class="op">)</span></span>
+<span id="cb22-15"><a href="#cb22-15" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb22-16"><a href="#cb22-16" aria-hidden="true" tabindex="-1"></a>            <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">ArgumentException</span><span class="op">(</span></span>
+<span id="cb22-17"><a href="#cb22-17" aria-hidden="true" tabindex="-1"></a>                <span class="st">&quot;нужны 9 символов прав&quot;</span><span class="op">,</span> <span class="fu">nameof</span><span class="op">(</span>Target<span class="op">));</span></span>
+<span id="cb22-18"><a href="#cb22-18" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb22-19"><a href="#cb22-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-20"><a href="#cb22-20" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Target<span class="op">[</span><span class="dv">7</span><span class="op">]</span> <span class="op">!=</span> <span class="ch">&#39;w&#39;</span><span class="op">;</span></span>
+<span id="cb22-21"><a href="#cb22-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb22-22"><a href="#cb22-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-23"><a href="#cb22-23" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> IReportable<span class="op">.</span><span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span></span>
+<span id="cb22-24"><a href="#cb22-24" aria-hidden="true" tabindex="-1"></a>        $<span class="st">&quot;{Name}: {(Run() ? &quot;</span>безопасно<span class="st">&quot; : &quot;</span>опасно<span class="st">&quot;)}&quot;</span><span class="op">;</span></span>
+<span id="cb22-25"><a href="#cb22-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>FilePermissionCheck permissions <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xrwx&quot;</span><span class="op">);</span></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{permissions.Describe()} -&gt; {permissions.Verdict()}&quot;</span><span class="op">);</span></span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>_ <span class="op">=</span> <span class="kw">new</span> <span class="fu">SecurityControl</span><span class="op">(</span><span class="st">&quot;Пустой&quot;</span><span class="op">,</span> <span class="st">&quot;x&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Сборка останавливается (строки перенесены по ширине):</p>
+<pre class="text"><code>error CS0144: Cannot create an instance of the abstract type or
+interface &#39;SecurityControl&#39;</code></pre>
+<p>Удалите последнюю строку. Добавьте тесты прав на файлы:</p>
+<div class="sourceCode" id="cb25"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FilePermissionCheckTests</span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">YavlyaetsyaSecurityControl</span><span class="op">()</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>        FilePermissionCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xr-x&quot;</span><span class="op">);</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">IsType</span><span class="op">&lt;</span>FilePermissionCheck<span class="op">&gt;(</span>check<span class="op">);</span></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">IsAssignableFrom</span><span class="op">&lt;</span>SecurityControl<span class="op">&gt;(</span>check<span class="op">);</span></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Weight_RavenTreM</span><span class="op">()</span></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>        FilePermissionCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xr-x&quot;</span><span class="op">);</span></span>
+<span id="cb25-16"><a href="#cb25-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-17"><a href="#cb25-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> check<span class="op">.</span><span class="fu">Weight</span><span class="op">);</span></span>
+<span id="cb25-18"><a href="#cb25-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-19"><a href="#cb25-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-20"><a href="#cb25-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-21"><a href="#cb25-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_BezZapisiDlyaOstalnyh_Prohodit</span><span class="op">()</span></span>
+<span id="cb25-22"><a href="#cb25-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-23"><a href="#cb25-23" aria-hidden="true" tabindex="-1"></a>        FilePermissionCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xr-x&quot;</span><span class="op">);</span></span>
+<span id="cb25-24"><a href="#cb25-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-25"><a href="#cb25-25" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>check<span class="op">.</span><span class="fu">Run</span><span class="op">());</span></span>
+<span id="cb25-26"><a href="#cb25-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-27"><a href="#cb25-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-28"><a href="#cb25-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-29"><a href="#cb25-29" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_SZapisyuDlyaOstalnyh_NeProhodit</span><span class="op">()</span></span>
+<span id="cb25-30"><a href="#cb25-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-31"><a href="#cb25-31" aria-hidden="true" tabindex="-1"></a>        FilePermissionCheck check <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xrwx&quot;</span><span class="op">);</span></span>
+<span id="cb25-32"><a href="#cb25-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-33"><a href="#cb25-33" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>check<span class="op">.</span><span class="fu">Run</span><span class="op">());</span></span>
+<span id="cb25-34"><a href="#cb25-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-35"><a href="#cb25-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-36"><a href="#cb25-36" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-37"><a href="#cb25-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Verdict_VyzyvaetRun</span><span class="op">()</span></span>
+<span id="cb25-38"><a href="#cb25-38" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-39"><a href="#cb25-39" aria-hidden="true" tabindex="-1"></a>        FilePermissionCheck good <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xr-x&quot;</span><span class="op">);</span></span>
+<span id="cb25-40"><a href="#cb25-40" aria-hidden="true" tabindex="-1"></a>        FilePermissionCheck bad <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xrwx&quot;</span><span class="op">);</span></span>
+<span id="cb25-41"><a href="#cb25-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-42"><a href="#cb25-42" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;OK&quot;</span><span class="op">,</span> good<span class="op">.</span><span class="fu">Verdict</span><span class="op">());</span></span>
+<span id="cb25-43"><a href="#cb25-43" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;ALERT&quot;</span><span class="op">,</span> bad<span class="op">.</span><span class="fu">Verdict</span><span class="op">());</span></span>
+<span id="cb25-44"><a href="#cb25-44" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-45"><a href="#cb25-45" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> После удаления строки с <code>new SecurityControl</code> программа печатает:</p>
+<pre class="text"><code>Права на файлы: вес 3 -&gt; ALERT</code></pre>
+<p><code>dotnet test Practice05.slnx</code> показывает четырнадцать зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    14, Skipped:     0, Total:    14</code></pre>
+<p><strong>Проверка.</strong> <code>new SecurityControl(...)</code> не компилируется с <code>CS0144</code>, <code>Verdict</code> вызывает абстрактный <code>Run</code>, права без записи для остальных проходят, с записью — нет.</p>
+<p><strong>Скриншот.</strong> Не снимается: ошибка компилятора и вывод разобраны в тексте.</p>
+<p><strong>Если пошло не так.</strong> Если <code>FilePermissionCheck</code> не компилируется, проверьте <code>override</code> у <code>Weight</code> и <code>Run</code> и вызов <code>: base(...)</code>. Если тест на права с записью для остальных падает, индексы строки прав считаются с нуля: <code>Target[7]</code> — это восьмой символ, запись в триплете «остальные». Если <code>Verdict</code> всегда возвращает <code>OK</code>, он вызывает не <code>Run</code>, а возвращает константу.</p>
+<h3 id="шаг-5.-сравните-интерфейс-и-абстрактный-класс">Шаг 5. Сравните интерфейс и абстрактный класс</h3>
+<p><strong>Зачем.</strong> Оба типа описывают неполный контракт, но по-разному: интерфейс не имеет состояния и не ограничивает число контрактов, а класс наследуется только один. Это проще увидеть на ошибках компилятора и проверках типов, чем запомнить формулировку.</p>
+<p><strong>Выполните.</strong> Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>FilePermissionCheck permissions <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;rwxr-xrwx&quot;</span><span class="op">);</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;ISecurityCheck: {permissions is ISecurityCheck}&quot;</span><span class="op">);</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;IReportable: {permissions is IReportable}&quot;</span><span class="op">);</span></span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;SecurityControl: {permissions is SecurityControl}&quot;</span><span class="op">);</span></span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;базовый тип: {permissions.GetType().BaseType?.Name}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Проверьте, что интерфейс нельзя создать. Добавьте в конец <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb29"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a>_ <span class="op">=</span> <span class="kw">new</span> <span class="fu">ISecurityCheck</span><span class="op">();</span></span></code></pre></div>
+<p>Компилятор отвечает (строки перенесены по ширине):</p>
+<pre class="text"><code>error CS0144: Cannot create an instance of the abstract type or
+interface &#39;ISecurityCheck&#39;</code></pre>
+<p>Удалите строку. Теперь проверьте запрет на два базовых класса: добавьте в конец <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb31"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Mixed <span class="op">:</span> SecurityControl<span class="op">,</span> PasswordPolicyCheck</span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Сборка останавливается на двух базовых классах (строки перенесены по ширине):</p>
+<pre class="text"><code>error CS1721: Class &#39;Mixed&#39; cannot have multiple base classes:
+&#39;SecurityControl&#39; and &#39;PasswordPolicyCheck&#39;</code></pre>
+<p>Компилятор также напоминает про нереализованный абстрактный член <code>CS0534</code>. Удалите класс <code>Mixed</code>. Допишите проверки формы типов:</p>
+<div class="sourceCode" id="cb33"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> TypeShapeTests</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">InterfeysIAbstractnyyKlass_RaznyeFormyTipa</span><span class="op">()</span></span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>ISecurityCheck<span class="op">).</span><span class="fu">IsInterface</span><span class="op">);</span></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>SecurityControl<span class="op">).</span><span class="fu">IsAbstract</span><span class="op">);</span></span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>SecurityControl<span class="op">).</span><span class="fu">IsInterface</span><span class="op">);</span></span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>ISecurityCheck<span class="op">).</span><span class="fu">IsClass</span><span class="op">);</span></span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb33-13"><a href="#cb33-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">NasleduetOdnomuKlassuINeskolkimInterfeysam</span><span class="op">()</span></span>
+<span id="cb33-14"><a href="#cb33-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb33-15"><a href="#cb33-15" aria-hidden="true" tabindex="-1"></a>        Type type <span class="op">=</span> <span class="kw">typeof</span><span class="op">(</span>FilePermissionCheck<span class="op">);</span></span>
+<span id="cb33-16"><a href="#cb33-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-17"><a href="#cb33-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>SecurityControl<span class="op">),</span> type<span class="op">.</span><span class="fu">BaseType</span><span class="op">);</span></span>
+<span id="cb33-18"><a href="#cb33-18" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>ISecurityCheck<span class="op">),</span> type<span class="op">.</span><span class="fu">GetInterfaces</span><span class="op">());</span></span>
+<span id="cb33-19"><a href="#cb33-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>IReportable<span class="op">),</span> type<span class="op">.</span><span class="fu">GetInterfaces</span><span class="op">());</span></span>
+<span id="cb33-20"><a href="#cb33-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb33-21"><a href="#cb33-21" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает:</p>
+<pre class="text"><code>ISecurityCheck: True
+IReportable: True
+SecurityControl: True
+базовый тип: SecurityControl</code></pre>
+<p><code>dotnet test Practice05.slnx</code> показывает шестнадцать зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    16, Skipped:     0, Total:    16</code></pre>
+<p><strong>Проверка.</strong> <code>new ISecurityCheck()</code> даёт <code>CS0144</code>, два базовых класса дают <code>CS1721</code>, а <code>FilePermissionCheck</code> одновременно является <code>SecurityControl</code>, <code>ISecurityCheck</code> и <code>IReportable</code>.</p>
+<p><strong>Скриншот.</strong> Не снимается: обе ошибки компилятора приведены в тексте.</p>
+<p><strong>Если пошло не так.</strong> Если <code>CS0144</code> не появляется, <code>ISecurityCheck</code> объявлен классом, а не интерфейсом. Если <code>CS1721</code> не появляется, один из типов после двоеточия на самом деле интерфейс. Если <code>GetInterfaces()</code> не содержит <code>ISecurityCheck</code>, проверьте, что <code>SecurityControl</code> объявлен как <code>: ISecurityCheck</code>.</p>
+<h3 id="шаг-6.-соберите-полиморфный-список-ссылок-интерфейсного-типа">Шаг 6. Соберите полиморфный список ссылок интерфейсного типа</h3>
+<p><strong>Зачем.</strong> Модуль проверок не должен знать конкретные классы: ему достаточно контракта. Список <code>List&lt;ISecurityCheck&gt;</code> хранит разные объекты, а вызовы <code>Describe</code> и <code>Run</code> попадают в реализацию фактического типа без <code>if</code> по типам.</p>
+<p><strong>Выполните.</strong> Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb36"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;</span> checks <span class="op">=</span></span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a><span class="op">[</span></span>
+<span id="cb36-5"><a href="#cb36-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22,80,443&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">),</span></span>
+<span id="cb36-6"><a href="#cb36-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty&quot;</span><span class="op">),</span></span>
+<span id="cb36-7"><a href="#cb36-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">FilePermissionCheck</span><span class="op">(</span><span class="st">&quot;rwxr-xrwx&quot;</span><span class="op">),</span></span>
+<span id="cb36-8"><a href="#cb36-8" aria-hidden="true" tabindex="-1"></a><span class="op">];</span></span>
+<span id="cb36-9"><a href="#cb36-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-10"><a href="#cb36-10" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>ISecurityCheck check <span class="kw">in</span> checks<span class="op">)</span></span>
+<span id="cb36-11"><a href="#cb36-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb36-12"><a href="#cb36-12" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{check.Describe()} -&gt; {check.Run()}&quot;</span><span class="op">);</span></span>
+<span id="cb36-13"><a href="#cb36-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте тесты полиморфизма:</p>
+<div class="sourceCode" id="cb37"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PolymorphismTests</span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">SpisokISecurityCheck_VyzyvaetRunKazhdogo</span><span class="op">()</span></span>
+<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;</span> checks <span class="op">=</span></span>
+<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">[</span></span>
+<span id="cb37-8"><a href="#cb37-8" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22,80,443&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">),</span></span>
+<span id="cb37-9"><a href="#cb37-9" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty&quot;</span><span class="op">),</span></span>
+<span id="cb37-10"><a href="#cb37-10" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">FilePermissionCheck</span><span class="op">(</span><span class="st">&quot;rwxr-xrwx&quot;</span><span class="op">),</span></span>
+<span id="cb37-11"><a href="#cb37-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">];</span></span>
+<span id="cb37-12"><a href="#cb37-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-13"><a href="#cb37-13" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span><span class="op">[]</span> results <span class="op">=</span> checks<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>check <span class="op">=&gt;</span> check<span class="op">.</span><span class="fu">Run</span><span class="op">()).</span><span class="fu">ToArray</span><span class="op">();</span></span>
+<span id="cb37-14"><a href="#cb37-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-15"><a href="#cb37-15" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="kw">true</span><span class="op">,</span> <span class="kw">false</span><span class="op">,</span> <span class="kw">false</span> <span class="op">},</span> results<span class="op">);</span></span>
+<span id="cb37-16"><a href="#cb37-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb37-17"><a href="#cb37-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-18"><a href="#cb37-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb37-19"><a href="#cb37-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">SpisokISecurityCheck_OpisaniyaRaznyhTipov</span><span class="op">()</span></span>
+<span id="cb37-20"><a href="#cb37-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb37-21"><a href="#cb37-21" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;</span> checks <span class="op">=</span></span>
+<span id="cb37-22"><a href="#cb37-22" aria-hidden="true" tabindex="-1"></a>        <span class="op">[</span></span>
+<span id="cb37-23"><a href="#cb37-23" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">),</span></span>
+<span id="cb37-24"><a href="#cb37-24" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">),</span></span>
+<span id="cb37-25"><a href="#cb37-25" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">FilePermissionCheck</span><span class="op">(</span><span class="st">&quot;rwxr-xr-x&quot;</span><span class="op">),</span></span>
+<span id="cb37-26"><a href="#cb37-26" aria-hidden="true" tabindex="-1"></a>        <span class="op">];</span></span>
+<span id="cb37-27"><a href="#cb37-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-28"><a href="#cb37-28" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span><span class="op">[]</span> texts <span class="op">=</span> checks<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>check <span class="op">=&gt;</span> check<span class="op">.</span><span class="fu">Describe</span><span class="op">()).</span><span class="fu">ToArray</span><span class="op">();</span></span>
+<span id="cb37-29"><a href="#cb37-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-30"><a href="#cb37-30" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> texts<span class="op">.</span><span class="fu">Distinct</span><span class="op">().</span><span class="fu">Count</span><span class="op">());</span></span>
+<span id="cb37-31"><a href="#cb37-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb37-32"><a href="#cb37-32" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает три строки:</p>
+<pre class="text"><code>Сканирование портов: 22,80,443 -&gt; True
+Политика паролей: минимум 8 символов и цифра -&gt; False
+Права на файлы: вес 3 -&gt; False</code></pre>
+<p><code>dotnet test Practice05.slnx</code> показывает восемнадцать зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    18, Skipped:     0, Total:    18</code></pre>
+<p><strong>Проверка.</strong> В списке лежат объекты трёх разных классов, но цикл работает с <code>ISecurityCheck</code>, и каждая строка получает свою реализацию.</p>
+<p><strong>Скриншот.</strong> Не требуется: полиморфизм виден по трём разным строкам вывода.</p>
+<p><strong>Если пошло не так.</strong> Если список не принимает один из классов, проверьте, что этот класс действительно реализует <code>ISecurityCheck</code> или наследует класс, который его реализует. Если обе строки одинаковые, в цикле используется конкретный тип или метод вызван у одного объекта. Если тест <code>Distinct</code> падает, два описания случайно совпали: сверьте формат <code>Describe</code> у классов.</p>
+<h3 id="шаг-7.-унаследуйте-интерфейс-и-проверьте-метод-по-умолчанию">Шаг 7. Унаследуйте интерфейс и проверьте метод по умолчанию</h3>
+<p><strong>Зачем.</strong> Глубокой проверке нужен признак глубины, но обычной проверке он не нужен. Наследование интерфейсов позволяет описать дополнительный контракт <code>IDeepScan : ISecurityCheck</code>, а метод по умолчанию даёт готовый <code>Summary</code> тем классам, которым он подходит. Класс может и переопределить его через явную реализацию.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice05/IDeepScan.cs</code>:</p>
+<div class="sourceCode" id="cb40"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice05<span class="op">;</span></span>
+<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb40-3"><a href="#cb40-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">interface</span> IDeepScan <span class="op">:</span> ISecurityCheck</span>
+<span id="cb40-4"><a href="#cb40-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb40-5"><a href="#cb40-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Depth <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb40-6"><a href="#cb40-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb40-7"><a href="#cb40-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> <span class="fu">Summary</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Name}: глубина {Depth}&quot;</span><span class="op">;</span></span>
+<span id="cb40-8"><a href="#cb40-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>В <code>src/Practice05/PortScanCheck.cs</code> измените объявление класса:</p>
+<div class="sourceCode" id="cb41"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PortScanCheck <span class="op">:</span> ISecurityCheck<span class="op">,</span> IDeepScan</span></code></pre></div>
+<p>и добавьте после <code>Target</code>:</p>
+<div class="sourceCode" id="cb42"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Depth <span class="op">=&gt;</span> <span class="dv">2</span><span class="op">;</span></span></code></pre></div>
+<p>В <code>src/Practice05/PasswordPolicyCheck.cs</code> измените объявление класса:</p>
+<div class="sourceCode" id="cb43"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PasswordPolicyCheck <span class="op">:</span> ISecurityCheck<span class="op">,</span> IReportable<span class="op">,</span> IDeepScan</span></code></pre></div>
+<p>добавьте после <code>Target</code>:</p>
+<div class="sourceCode" id="cb44"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Depth <span class="op">=&gt;</span> <span class="dv">1</span><span class="op">;</span></span></code></pre></div>
+<p>и добавьте явную реализацию после <code>IReportable.Describe</code>:</p>
+<div class="sourceCode" id="cb45"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> IDeepScan<span class="op">.</span><span class="fu">Summary</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Name}: глубина {Depth}, свой отчёт&quot;</span><span class="op">;</span></span></code></pre></div>
+<p>Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb46"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;</span> checks <span class="op">=</span></span>
+<span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a><span class="op">[</span></span>
+<span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">),</span></span>
+<span id="cb46-6"><a href="#cb46-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">),</span></span>
+<span id="cb46-7"><a href="#cb46-7" aria-hidden="true" tabindex="-1"></a><span class="op">];</span></span>
+<span id="cb46-8"><a href="#cb46-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-9"><a href="#cb46-9" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>ISecurityCheck check <span class="kw">in</span> checks<span class="op">)</span></span>
+<span id="cb46-10"><a href="#cb46-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb46-11"><a href="#cb46-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>check <span class="kw">is</span> IDeepScan deep<span class="op">)</span></span>
+<span id="cb46-12"><a href="#cb46-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb46-13"><a href="#cb46-13" aria-hidden="true" tabindex="-1"></a>        Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>deep<span class="op">.</span><span class="fu">Summary</span><span class="op">());</span></span>
+<span id="cb46-14"><a href="#cb46-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb46-15"><a href="#cb46-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Проверьте, что метод по умолчанию не виден через ссылку класса. Добавьте в конец <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb47"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a>PortScanCheck port <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;22&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">);</span></span>
+<span id="cb47-2"><a href="#cb47-2" aria-hidden="true" tabindex="-1"></a>port<span class="op">.</span><span class="fu">Summary</span><span class="op">();</span></span></code></pre></div>
+<p>На это сборка отвечает (строки перенесены по ширине):</p>
+<pre class="text"><code>error CS1061: &#39;PortScanCheck&#39; does not contain a definition for
+&#39;Summary&#39; and no accessible extension method &#39;Summary&#39; accepting a
+first argument of type &#39;PortScanCheck&#39; could be found (are you missing
+a using directive or an assembly reference?)</code></pre>
+<p>Удалите две добавленные строки. Допишите тесты глубокой проверки:</p>
+<div class="sourceCode" id="cb49"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> DeepScanTests</span>
+<span id="cb49-2"><a href="#cb49-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb49-3"><a href="#cb49-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb49-4"><a href="#cb49-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">IDeepScan_YavlyaetsyaISecurityCheck</span><span class="op">()</span></span>
+<span id="cb49-5"><a href="#cb49-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb49-6"><a href="#cb49-6" aria-hidden="true" tabindex="-1"></a>        IDeepScan deep <span class="op">=</span> <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">);</span></span>
+<span id="cb49-7"><a href="#cb49-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-8"><a href="#cb49-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">IsAssignableFrom</span><span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;(</span>deep<span class="op">);</span></span>
+<span id="cb49-9"><a href="#cb49-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb49-10"><a href="#cb49-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-11"><a href="#cb49-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb49-12"><a href="#cb49-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">PortScanCheck_Summary_BerezMetodPoUmolchaniyu</span><span class="op">()</span></span>
+<span id="cb49-13"><a href="#cb49-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb49-14"><a href="#cb49-14" aria-hidden="true" tabindex="-1"></a>        IDeepScan deep <span class="op">=</span> <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">);</span></span>
+<span id="cb49-15"><a href="#cb49-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-16"><a href="#cb49-16" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Сканирование портов: глубина 2&quot;</span><span class="op">,</span> deep<span class="op">.</span><span class="fu">Summary</span><span class="op">());</span></span>
+<span id="cb49-17"><a href="#cb49-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb49-18"><a href="#cb49-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-19"><a href="#cb49-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb49-20"><a href="#cb49-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">PasswordPolicyCheck_Summary_PerezopredelenYavno</span><span class="op">()</span></span>
+<span id="cb49-21"><a href="#cb49-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb49-22"><a href="#cb49-22" aria-hidden="true" tabindex="-1"></a>        IDeepScan deep <span class="op">=</span> <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">);</span></span>
+<span id="cb49-23"><a href="#cb49-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb49-24"><a href="#cb49-24" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Политика паролей: глубина 1, свой отчёт&quot;</span><span class="op">,</span></span>
+<span id="cb49-25"><a href="#cb49-25" aria-hidden="true" tabindex="-1"></a>            deep<span class="op">.</span><span class="fu">Summary</span><span class="op">());</span></span>
+<span id="cb49-26"><a href="#cb49-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb49-27"><a href="#cb49-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает:</p>
+<pre class="text"><code>Сканирование портов: глубина 2
+Политика паролей: глубина 1, свой отчёт</code></pre>
+<p><code>dotnet test Practice05.slnx</code> показывает двадцать один зелёный тест:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    21, Skipped:     0, Total:    21</code></pre>
+<p><strong>Проверка.</strong> <code>IDeepScan</code> подставляется туда, где ждут <code>ISecurityCheck</code>; <code>PortScanCheck</code> получает метод по умолчанию, <code>PasswordPolicyCheck</code> — свою явную версию; <code>port.Summary()</code> через ссылку класса не компилируется.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/2-p5/step-07-metod-po-umolchaniyu.png" alt="Метод интерфейса по умолчанию" />
+<figcaption aria-hidden="true">Метод интерфейса по умолчанию</figcaption>
+</figure>
+<p><em>Рисунок 2. <code>deep.Summary()</code>: у сканирования портов работает метод по умолчанию, у политики паролей — явная реализация.</em></p>
+<p><strong>Если пошло не так.</strong> Если <code>IDeepScan</code> не компилируется, проверьте, что он объявлен как <code>interface</code> и наследует <code>ISecurityCheck</code>. Если <code>port.Summary()</code> всё-таки компилируется, метод объявлен в самом классе, а не в интерфейсе. Если <code>PasswordPolicyCheck.Summary</code> возвращает строку по умолчанию, явная реализация записана без префикса <code>IDeepScan.</code>.</p>
+<h3 id="шаг-8.-соберите-итоговый-отчёт-и-прогоните-все-тесты">Шаг 8. Соберите итоговый отчёт и прогоните все тесты</h3>
+<p><strong>Зачем.</strong> Отчёт объединяет всё: список контрактов, проверки через <code>Run</code>, отчёты только для <code>IReportable</code> и сводки только для <code>IDeepScan</code>. Приведение через <code>is</code> показывает, как один объект участвует в разных контрактах.</p>
+<p><strong>Выполните.</strong> Замените <code>src/Practice05/Program.cs</code>:</p>
+<div class="sourceCode" id="cb52"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice05<span class="op">;</span></span>
+<span id="cb52-2"><a href="#cb52-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-3"><a href="#cb52-3" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;</span> checks <span class="op">=</span></span>
+<span id="cb52-4"><a href="#cb52-4" aria-hidden="true" tabindex="-1"></a><span class="op">[</span></span>
+<span id="cb52-5"><a href="#cb52-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22,80,443&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">),</span></span>
+<span id="cb52-6"><a href="#cb52-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">),</span></span>
+<span id="cb52-7"><a href="#cb52-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">FilePermissionCheck</span><span class="op">(</span><span class="st">&quot;rwxr-xrwx&quot;</span><span class="op">),</span></span>
+<span id="cb52-8"><a href="#cb52-8" aria-hidden="true" tabindex="-1"></a><span class="op">];</span></span>
+<span id="cb52-9"><a href="#cb52-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-10"><a href="#cb52-10" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>ISecurityCheck check <span class="kw">in</span> checks<span class="op">)</span></span>
+<span id="cb52-11"><a href="#cb52-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb52-12"><a href="#cb52-12" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{check.Describe()} -&gt; {check.Run()}&quot;</span><span class="op">);</span></span>
+<span id="cb52-13"><a href="#cb52-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb52-14"><a href="#cb52-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-15"><a href="#cb52-15" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb52-16"><a href="#cb52-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-17"><a href="#cb52-17" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>ISecurityCheck check <span class="kw">in</span> checks<span class="op">)</span></span>
+<span id="cb52-18"><a href="#cb52-18" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb52-19"><a href="#cb52-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>check <span class="kw">is</span> IReportable reportable<span class="op">)</span></span>
+<span id="cb52-20"><a href="#cb52-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb52-21"><a href="#cb52-21" aria-hidden="true" tabindex="-1"></a>        Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>reportable<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb52-22"><a href="#cb52-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb52-23"><a href="#cb52-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-24"><a href="#cb52-24" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>check <span class="kw">is</span> IDeepScan deep<span class="op">)</span></span>
+<span id="cb52-25"><a href="#cb52-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb52-26"><a href="#cb52-26" aria-hidden="true" tabindex="-1"></a>        Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>deep<span class="op">.</span><span class="fu">Summary</span><span class="op">());</span></span>
+<span id="cb52-27"><a href="#cb52-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb52-28"><a href="#cb52-28" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите итоговые тесты отчёта:</p>
+<div class="sourceCode" id="cb53"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb53-1"><a href="#cb53-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FinalReportTests</span>
+<span id="cb53-2"><a href="#cb53-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb53-3"><a href="#cb53-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-4"><a href="#cb53-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Otchet_SobiraetTolkoIReportable</span><span class="op">()</span></span>
+<span id="cb53-5"><a href="#cb53-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-6"><a href="#cb53-6" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;</span> checks <span class="op">=</span></span>
+<span id="cb53-7"><a href="#cb53-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">[</span></span>
+<span id="cb53-8"><a href="#cb53-8" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">),</span></span>
+<span id="cb53-9"><a href="#cb53-9" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">),</span></span>
+<span id="cb53-10"><a href="#cb53-10" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">FilePermissionCheck</span><span class="op">(</span><span class="st">&quot;rwxr-xr-x&quot;</span><span class="op">),</span></span>
+<span id="cb53-11"><a href="#cb53-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">];</span></span>
+<span id="cb53-12"><a href="#cb53-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-13"><a href="#cb53-13" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> reports <span class="op">=</span> checks</span>
+<span id="cb53-14"><a href="#cb53-14" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">OfType</span><span class="op">&lt;</span>IReportable<span class="op">&gt;()</span></span>
+<span id="cb53-15"><a href="#cb53-15" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Select</span><span class="op">(</span>reportable <span class="op">=&gt;</span> reportable<span class="op">.</span><span class="fu">Describe</span><span class="op">())</span></span>
+<span id="cb53-16"><a href="#cb53-16" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToList</span><span class="op">();</span></span>
+<span id="cb53-17"><a href="#cb53-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-18"><a href="#cb53-18" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">2</span><span class="op">,</span> reports<span class="op">.</span><span class="fu">Count</span><span class="op">);</span></span>
+<span id="cb53-19"><a href="#cb53-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;Права на файлы: безопасно&quot;</span><span class="op">,</span> reports<span class="op">);</span></span>
+<span id="cb53-20"><a href="#cb53-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-21"><a href="#cb53-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-22"><a href="#cb53-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb53-23"><a href="#cb53-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Summary_ChezIDeepScan_RaznyyDlyaPortaIParolya</span><span class="op">()</span></span>
+<span id="cb53-24"><a href="#cb53-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb53-25"><a href="#cb53-25" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span>ISecurityCheck<span class="op">&gt;</span> checks <span class="op">=</span></span>
+<span id="cb53-26"><a href="#cb53-26" aria-hidden="true" tabindex="-1"></a>        <span class="op">[</span></span>
+<span id="cb53-27"><a href="#cb53-27" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PortScanCheck</span><span class="op">(</span><span class="st">&quot;22&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">),</span></span>
+<span id="cb53-28"><a href="#cb53-28" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">PasswordPolicyCheck</span><span class="op">(</span><span class="st">&quot;qwerty123&quot;</span><span class="op">),</span></span>
+<span id="cb53-29"><a href="#cb53-29" aria-hidden="true" tabindex="-1"></a>        <span class="op">];</span></span>
+<span id="cb53-30"><a href="#cb53-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-31"><a href="#cb53-31" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span><span class="op">[]</span> summaries <span class="op">=</span> checks</span>
+<span id="cb53-32"><a href="#cb53-32" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">OfType</span><span class="op">&lt;</span>IDeepScan<span class="op">&gt;()</span></span>
+<span id="cb53-33"><a href="#cb53-33" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Select</span><span class="op">(</span>deep <span class="op">=&gt;</span> deep<span class="op">.</span><span class="fu">Summary</span><span class="op">())</span></span>
+<span id="cb53-34"><a href="#cb53-34" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToArray</span><span class="op">();</span></span>
+<span id="cb53-35"><a href="#cb53-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-36"><a href="#cb53-36" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb53-37"><a href="#cb53-37" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span><span class="op">[]</span></span>
+<span id="cb53-38"><a href="#cb53-38" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb53-39"><a href="#cb53-39" aria-hidden="true" tabindex="-1"></a>                <span class="st">&quot;Сканирование портов: глубина 2&quot;</span><span class="op">,</span></span>
+<span id="cb53-40"><a href="#cb53-40" aria-hidden="true" tabindex="-1"></a>                <span class="st">&quot;Политика паролей: глубина 1, свой отчёт&quot;</span><span class="op">,</span></span>
+<span id="cb53-41"><a href="#cb53-41" aria-hidden="true" tabindex="-1"></a>            <span class="op">},</span></span>
+<span id="cb53-42"><a href="#cb53-42" aria-hidden="true" tabindex="-1"></a>            summaries<span class="op">);</span></span>
+<span id="cb53-43"><a href="#cb53-43" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb53-44"><a href="#cb53-44" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> <code>dotnet run --project src/Practice05</code> печатает:</p>
+<pre class="text"><code>Сканирование портов: 22,80,443 -&gt; True
+Политика паролей: минимум 8 символов и цифра -&gt; True
+Права на файлы: вес 3 -&gt; False
+
+Сканирование портов: глубина 2
+Политика паролей: пройдена
+Политика паролей: глубина 1, свой отчёт
+Права на файлы: опасно</code></pre>
+<p><code>dotnet test Practice05.slnx</code> показывает двадцать три зелёных теста:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    23, Skipped:     0, Total:    23</code></pre>
+<p><strong>Проверка.</strong> Все 23 теста зелёные, <code>dotnet run</code> печатает результаты проверок и отчёты, а количество отчётов и сводок совпадает с числом объектов, которые реализуют соответствующие интерфейсы.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/2-p5/step-08-testy.png" alt="Итоговый прогон тестов" />
+<figcaption aria-hidden="true">Итоговый прогон тестов</figcaption>
+</figure>
+<p><em>Рисунок 3. <code>dotnet test Practice05.slnx</code>: двадцать три теста зелёные.</em></p>
+<p><strong>Если пошло не так.</strong> Если первый цикл печатает одинаковые описания, <code>Describe</code> не переопределён в наследниках. Если отчётов больше двух, <code>IReportable</code> реализован ещё одним классом. Если <code>deep.Summary()</code> для политики паролей возвращает строку по умолчанию, явная реализация потерялась при последней правке файла.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Общий контракт для всех бригад: интерфейсы <code>ISecurityCheck</code>, <code>IReportable</code>, <code>IDeepScan</code>, классы <code>PortScanCheck</code>, <code>PasswordPolicyCheck</code>, <code>SecurityControl</code>, <code>FilePermissionCheck</code> и их сигнатуры не меняются, все 23 теста остаются зелёными. Бригада получает три значения и свой контекст.</p>
+<p>Создайте в <code>Program.cs</code> три проверки с данными из таблицы:</p>
+<div class="sourceCode" id="cb56"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb56-1"><a href="#cb56-1" aria-hidden="true" tabindex="-1"></a>PortScanCheck port <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;&lt;порты&gt;&quot;</span><span class="op">,</span> <span class="dv">21</span><span class="op">,</span> <span class="dv">23</span><span class="op">);</span></span>
+<span id="cb56-2"><a href="#cb56-2" aria-hidden="true" tabindex="-1"></a>PasswordPolicyCheck password <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;&lt;пароль&gt;&quot;</span><span class="op">);</span></span>
+<span id="cb56-3"><a href="#cb56-3" aria-hidden="true" tabindex="-1"></a>FilePermissionCheck files <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;&lt;права&gt;&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Запустите все три, напечатайте <code>port.Run()</code>, <code>password.Run()</code>, <code>files.Run()</code>, затем <code>((IReportable)password).Describe()</code> и <code>((IReportable)files).Describe()</code>. Приёмочный критерий записан пятью значениями через точку с запятой: результаты трёх проверок, отчёт пароля и отчёт прав. Сверьте напечатанное с таблицей. Номер строки совпадает с номером бригады.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Данные: порты / пароль / права</th>
+<th>Приёмочный критерий: порт, пароль, файлы; отчёт пароля; отчёт прав</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>22,80,443 / qwerty123 / rwxr-xr-x</td>
+<td>True, True, True; пройдена; безопасно</td>
+<td>Сервер базы данных</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>21,80,443 / qwerty123 / rwxr-xr-x</td>
+<td>False, True, True; пройдена; безопасно</td>
+<td>Журнал приложений</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>22,80,443 / qwerty / rwxr-xr-x</td>
+<td>True, False, True; нарушение; безопасно</td>
+<td>Долгое хранение</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>22,80,443 / qwerty123 / rwxr-xrwx</td>
+<td>True, True, False; пройдена; опасно</td>
+<td>Веб-узел</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>23,443 / Passw0rd / rwxr-xr-x</td>
+<td>False, True, True; пройдена; безопасно</td>
+<td>Сетевой роутер</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>22 / short / rwxr-xrwx</td>
+<td>True, False, False; нарушение; опасно</td>
+<td>Почтовый сервер</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>22,3389 / 12345678 / rw-r–r–</td>
+<td>True, True, True; пройдена; безопасно</td>
+<td>Файловый сервер</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>22,80 / abcdefgh / rwxrwxrwx</td>
+<td>True, False, False; нарушение; опасно</td>
+<td>Критичная база</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>21 / A1b2c3d4 / r-xr-xr-x</td>
+<td>False, True, True; пройдена; безопасно</td>
+<td>Сервер логов</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>23,22 / qwerty12 / rw-rw-rw-</td>
+<td>False, True, False; пройдена; опасно</td>
+<td>Витрина образов</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>80,443 / 87654321 / rwxr-xr-x</td>
+<td>True, True, True; пройдена; безопасно</td>
+<td>Гипервизор</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>22,23 / Qwerty123 / rwxr-xr-x</td>
+<td>False, True, True; пройдена; безопасно</td>
+<td>Домашний NAS</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>443 / noDigits / rwxr-xr-x</td>
+<td>True, False, True; нарушение; безопасно</td>
+<td>Бухгалтерия</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>22,80,443 / longpassword1 / r–r–r–</td>
+<td>True, True, True; пройдена; безопасно</td>
+<td>Рабочая станция</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>21,23 / qwerty123 / rwxr-xrwx</td>
+<td>False, True, False; пройдена; опасно</td>
+<td>Хранилище дата-центра</td>
+</tr>
+</tbody>
+</table>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Сборка решения без ошибок и предупреждений</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Все 23 теста зелёные</td>
+<td>20</td>
+</tr>
+<tr class="odd">
+<td>Интерфейс <code>ISecurityCheck</code> объявлен и реализован классом <code>PortScanCheck</code></td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Один класс реализует два интерфейса (<code>PasswordPolicyCheck</code>)</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Явная реализация <code>IReportable.Describe</code> отличается от публичной</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Абстрактный класс <code>SecurityControl</code> с абстрактным членом и <code>Verdict</code></td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Различие интерфейса и абстрактного класса объяснено и проверено типами</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Полиморфный список <code>List&lt;ISecurityCheck&gt;</code> выводит разные реализации</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Наследование интерфейсов и метод по умолчанию <code>IDeepScan.Summary</code> проверены</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Вариант бригады выполнен и проверен по критерию</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Чем интерфейс отличается от абстрактного класса?</li>
+<li>Почему класс может реализовать несколько интерфейсов, но унаследовать только один класс?</li>
+<li>Зачем нужна явная реализация интерфейса и как вызвать такой член?</li>
+<li>Что обязывает сделать абстрактный член и почему абстрактный класс нельзя создать?</li>
+<li>Почему вызов через ссылку <code>ISecurityCheck</code> попадает в метод фактического типа?</li>
+<li>Что такое метод по умолчанию в интерфейсе и почему он не виден через ссылку класса?</li>
+<li>Как наследование интерфейсов помогает строить контракты?</li>
+</ol>
+<p><strong>Ответы.</strong></p>
+<ol type="1">
+<li>Интерфейс описывает только контракт: сигнатуры, без полей и конструктора. Абстрактный класс может хранить состояние, иметь конструктор и готовые методы, но наследуется только один. Интерфейс выбирают для поведения, которое разделяют несвязанные классы, абстрактный класс — для общей основы семейства.</li>
+<li>C# запрещает множественное наследование классов, потому что два базовых класса могли бы принести конфликтующие поля и реализации. Интерфейсы не хранят состояния, поэтому конфликт ограничен сигнатурами, и класс может выполнять сколько угодно контрактов.</li>
+<li>Явная реализация нужна, когда один член должен по-разному работать через разные интерфейсы или когда реализация не должна быть видна через ссылку класса. Вызов идёт через приведение: <code>((IReportable)check).Describe()</code>.</li>
+<li>Абстрактный член задаёт сигнатуру без тела, и каждый конкретный наследник обязан её реализовать, иначе он сам останется абстрактным. Абстрактный класс нельзя создать, потому что в нём может не хватать реализации, а объект с дырой в таблице методов недопустим: компилятор выдаёт <code>CS0144</code>.</li>
+<li>Ссылка интерфейсного типа хранит объект, который реализует контракт. Среда выполнения смотрит на фактический тип объекта и выбирает его метод, поэтому список <code>List&lt;ISecurityCheck&gt;</code> работает с разными классами одинаково.</li>
+<li>Метод по умолчанию объявлен в интерфейсе с готовым телом: класс получает его, если не хочет писать свою версию. Через ссылку класса он не виден, потому что класс не объявляет его в своей таблице методов; вызвать его можно только через ссылку интерфейса. Класс может переопределить метод явной реализацией.</li>
+<li>Наследование интерфейсов расширяет контракт: <code>IDeepScan</code> требует всё, что требует <code>ISecurityCheck</code>, и добавляет <code>Depth</code> и <code>Summary</code>. Любой объект <code>IDeepScan</code> можно передать туда, где ждут <code>ISecurityCheck</code>, и наоборот сделать нельзя. Так контракты собираются из мелких частей без наследования классов.</li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Решение лежит в папке <code>practice-05</code> и содержит <code>Practice05.slnx</code>, проект приложения и проект тестов.</li>
+<li>Коммитятся только исходники (<code>*.cs</code>, <code>*.csproj</code>, <code>*.slnx</code>). Папки <code>bin/</code> и <code>obj/</code> не коммитятся.</li>
+<li><code>dotnet test Practice05.slnx</code> проходит без ошибок.</li>
+<li>В коде нет закомментированных блоков и заглушек.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>Лекция «Объектно-ориентированное программирование»: <code>course/chapter-02/lecture-03.md</code>.</li>
+<li>Эталонное решение: <code>solutions/practice-05/</code>.</li>
+<li>Интерфейсы в C#: https://learn.microsoft.com/ru-ru/dotnet/csharp/fundamentals/types/interfaces</li>
+<li>Абстрактные классы и члены: https://learn.microsoft.com/ru-ru/dotnet/csharp/language-reference/keywords/abstract</li>
+<li>Явная реализация интерфейса: https://learn.microsoft.com/ru-ru/dotnet/csharp/programming-guide/interfaces/explicit-interface-implementation</li>
+<li>Методы по умолчанию в интерфейсах: https://learn.microsoft.com/ru-ru/dotnet/csharp/whats-new/tutorials/default-interface-methods</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

@@ -7,7 +7,7 @@
 
 | Факт | Где живёт | Кто пишет |
 |------|-----------|-----------|
-| Метаданные, часы, стек | `course.yaml` | `init-course-repository` |
+| Метаданные, часы, стек и источник стека | `course.yaml` | `init-course-repository` |
 | Рабочая программа | `syllabus/rp.yml`, `syllabus/rp.md` | `create-rp` |
 | Календарно-тематический план | `syllabus/ktp.yml`, `syllabus/ktp.md` | `create-ktp` |
 | Нормативные документы | `syllabus/normative/`, `syllabus/normative.yml` | `create-rp` |
@@ -32,7 +32,7 @@ course-<slug>/
 │  ├─ normative.yml
 │  ├─ sources.yml
 │  ├─ outcomes.yml
-│  ├─ competency-matrix.md
+│  ├─ competency-matrix.md   # создаётся create-rp на этапе РП
 │  └─ normative/
 ├─ course/chapter-NN/
 │  ├─ lecture-NN.md
@@ -41,7 +41,7 @@ course-<slug>/
 │  ├─ presentation-NN.md
 │  ├─ test-NN.yaml
 │  └─ assets/
-├─ projects/
+├─ solutions/
 ├─ templates/
 ├─ .agents/skills/
 ├─ .opencode/agents/
@@ -64,6 +64,9 @@ course-<slug>/
 - Версия ФГОС, профстандарта и учебного плана фиксируется в реестре.
 - Roadmap.sh, вакансии и программы вузов нужны для актуальности стека и
   примеров. В тексте они помечаются как «не нормативно».
+- Стек по умолчанию берётся из примерной образовательной программы (ПООП,
+  `kind: poop`). Свой стек (`stack_source: custom`) — только по явному ответу
+  преподавателя; если стек не задан, агент не придумывает технологии.
 
 ## Часы
 
@@ -86,13 +89,13 @@ course-<slug>/
   30.11.2026). Код в `ktp.yml` и frontmatter может отсутствовать или быть
   неполным: сборка плана выдаёт предупреждение, а не отказ, и материал из-за
   этого не блокируется.
-- Матрица `syllabus/competency-matrix.md` и проверка покрытия включаются,
-  когда привязка станет требованием.
+- Матрица `syllabus/competency-matrix.md` создаётся `create-rp` на этапе РП;
+  проверка покрытия включается, когда привязка станет требованием.
 
 ## DOCX
 
-- Шаблоны колледжа лежат в `templates/rp.docx` и `templates/ktp.docx`.
-- Старый `.doc` сначала конвертируется в `.docx` через LibreOffice.
+- Шаблоны колледжа лежат в `templates/rp-pm.docx`, `templates/rp-ud.docx` и
+  `templates/ktp.docx`.
 - Сборка — через `docxtpl` или `python-docx`. Если в шаблоне нет placeholders,
   допустима сборка из Markdown с сохранением структуры; отклонение фиксируется
   в отчёте, а не выдаётся за точный бланк.

@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="480"
+     viewBox="0 0 1000 480" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Порядок проверки в цепочке if, else if, else</title>
+  <desc id="desc">Условия проверяются сверху вниз: при истинном условии
+    выполняется его ветка, остальные пропускаются. Если не подошло ни одно,
+    выполняется else.</desc>
+
+  <rect width="1000" height="480" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="20" y="44" font-size="22" font-weight="700" fill="#0F2740">
+      Цепочка if / else if / else: первая истинная ветка выигрывает
+    </text>
+
+    <defs>
+      <marker id="arrow-branch" viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#14B8A6"/>
+      </marker>
+    </defs>
+
+    <!-- Стартовый блок -->
+    <rect x="40" y="76" width="220" height="52" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="150" y="108" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">score = 78</text>
+
+    <!-- Проверка 1 -->
+    <rect x="40" y="170" width="220" height="56" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="150" y="204" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">score &gt;= 90 ?</text>
+
+    <!-- Проверка 2 -->
+    <rect x="40" y="270" width="220" height="56" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="150" y="304" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">score &gt;= 70 ?</text>
+
+    <!-- else -->
+    <rect x="40" y="370" width="220" height="56" rx="10"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="150" y="404" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">else</text>
+
+    <!-- Исходы -->
+    <rect x="400" y="170" width="240" height="56" rx="10"
+          fill="#F59E0B" fill-opacity="0.18" stroke="#F59E0B" stroke-width="2"/>
+    <text x="520" y="204" font-size="18" text-anchor="middle"
+          fill="#0F2740">«оценка: отлично»</text>
+
+    <rect x="400" y="270" width="240" height="56" rx="10"
+          fill="#14B8A6" fill-opacity="0.18" stroke="#14B8A6" stroke-width="2"/>
+    <text x="520" y="304" font-size="18" text-anchor="middle"
+          fill="#0F2740">«оценка: хорошо»</text>
+
+    <rect x="400" y="370" width="240" height="56" rx="10"
+          fill="#64748B" fill-opacity="0.15" stroke="#64748B" stroke-width="2"/>
+    <text x="520" y="404" font-size="18" text-anchor="middle"
+          fill="#0F2740">«надо повторить»</text>
+
+    <!-- Стрелки вниз: нет -->
+    <g stroke="#0F2740" stroke-width="2" marker-end="url(#arrow-branch)">
+      <line x1="150" y1="128" x2="150" y2="164"/>
+      <line x1="150" y1="226" x2="150" y2="264"/>
+      <line x1="150" y1="326" x2="150" y2="364"/>
+    </g>
+
+    <!-- Стрелки вправо: да -->
+    <g stroke="#14B8A6" stroke-width="3" marker-end="url(#arrow-branch)">
+      <line x1="260" y1="198" x2="394" y2="198"/>
+      <line x1="260" y1="298" x2="394" y2="298"/>
+      <line x1="260" y1="398" x2="394" y2="398"/>
+    </g>
+
+    <g font-size="15" fill="#64748B" text-anchor="middle">
+      <text x="175" y="152">нет</text>
+      <text x="175" y="252">нет</text>
+      <text x="175" y="352">нет</text>
+    </g>
+    <g font-size="15" fill="#14B8A6" text-anchor="middle">
+      <text x="327" y="188">да</text>
+      <text x="327" y="288">да</text>
+      <text x="327" y="388">ветка по умолчанию</text>
+    </g>
+
+    <text x="700" y="120" font-size="16" fill="#64748B">Условия ставят от</text>
+    <text x="700" y="144" font-size="16" fill="#64748B">строгого к мягкому:</text>
+    <text x="700" y="168" font-size="16" fill="#64748B">иначе мягкое</text>
+    <text x="700" y="192" font-size="16" fill="#64748B">перехватит все</text>
+    <text x="700" y="216" font-size="16" fill="#64748B">значения.</text>
+
+    <text x="20" y="456" font-size="15" fill="#64748B">
+      Как только условие истинно, его блок выполняется, а остальные проверки
+      пропускаются.
+    </text>
+  </g>
+</svg>

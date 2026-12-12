@@ -31,9 +31,8 @@ CLI делает PNG/SVG/PDF/PPTX/MP4. Никаких «нарисованных
    В одном занятии не должно быть трёх разных стилей схем.
 3. **Новый инструмент проходит пилот.** Минимум: лицензия, установка без
    глобальных изменений, один реальный артефакт, проверка глазами,
-   `check_links.py`/`check_materials.py`. Результат — запись
-   `docs/tooling-decisions/YYYY-MM-DD-<tool>.md`. Только после неё инструмент
-   попадает в ядро.
+   `check_links.py`/`check_materials.py`. Результат — запись о пилоте при
+   первом использовании. Только после неё инструмент попадает в ядро.
 4. **Платные и hosted-сервисы — не зависимость пайплайна.** Допустимы как
    эксперимент; основной маршрут собирается локально.
 5. **Агент не ставит глобальные пакеты и не меняет систему молча.** Установка —
@@ -49,8 +48,8 @@ CLI делает PNG/SVG/PDF/PPTX/MP4. Никаких «нарисованных
 | Процесс, sequence, ER | Mermaid | D2 | draw.io XML |
 | Архитектура, слои, deployment | D2 | Mermaid | PlantUML по умолчанию |
 | Объяснение, доска, скетч | Excalidraw | SVG | tldraw без лицензии |
-| Слайды в браузере | HTML/CSS/JS | Slidev | случайный генератор презентаций |
-| Печатный конспект | Typst | Pandoc → DOCX | — |
+| Слайды | Markdown + python-pptx (`tools/render_presentation.py`) | PPTX и PDF через LibreOffice | Slidev, Marp |
+| Печатный конспект | Markdown → DOCX (Pandoc) | методичка и быстрый DOCX | Typst |
 | Графики по данным | Vega-Lite | matplotlib | график без данных |
 | Скриншоты web/API | Playwright | shot-scraper | «нарисованный» интерфейс |
 | Скриншоты терминала | xterm/ffmpeg или VHS | freeze | текст «как в терминале» |
@@ -69,16 +68,16 @@ CLI делает PNG/SVG/PDF/PPTX/MP4. Никаких «нарисованных
 | Простые схемы | Mermaid (`.mmd`) | flowchart, sequence, ER, state | Kroki |
 | Архитектура | D2 (`.d2`) | слои API, БД, клиенты, deployment | Mermaid |
 | Концепт-доски | Excalidraw (`.excalidraw`) | объяснение, рукописный стиль, доска | SVG |
-| Слайды | HTML/CSS/JS | автономная колода, клавиши, PDF | Slidev, Marp |
-| Печать и конспект | Typst | A4-конспект, методичка, быстрый PDF | Pandoc → DOCX |
+| Слайды | Markdown + python-pptx | PPTX, PDF через LibreOffice | Slidev, Marp |
+| Печать и конспект | Markdown → DOCX (Pandoc) | A4-конспект, методичка, быстрый DOCX | Typst |
 | Графики | Vega-Lite (JSON + CSV) | воспроизводимые данные, оси, единицы | matplotlib |
 | Скриншоты web | Playwright | Swagger, React, сайт курса | shot-scraper |
 | Скриншоты терминала | VHS (`.tape`) | реальный `dotnet`, `psql`, `git` | xterm + ffmpeg |
 | Desktop-клиент | Xvfb + ffmpeg | окно без физического дисплея | Avalonia headless |
 | Мобильное | Expo web | проверка без устройства | Maestro при наличии устройства |
 | Анимации | SVG + ffmpeg | 1–2 технических explainer | Manim, Remotion |
-| Редактируемый PPTX | PptxGenJS | если нужен PowerPoint | Slidev `pptx` |
-| Документы колледжа | Pandoc | DOCX/PPTX из Markdown | LibreOffice |
+| Редактируемый PPTX | python-pptx | если нужен PowerPoint | PptxGenJS, Slidev `pptx` |
+| Документы колледжа | Pandoc | DOCX из Markdown | LibreOffice |
 
 ### Что не берём в ядро
 
@@ -90,16 +89,6 @@ CLI делает PNG/SVG/PDF/PPTX/MP4. Никаких «нарисованных
 - **SchemaCrawler** — лицензия не MIT; для ERD берём `tbls`/Mermaid.
 - **21 библиотека Visual Lab** — это лаборатория, не продакшн-стек.
 
-## 2. Стек приложения
-
-Стек берётся из `course.yaml`, а не из этого файла. Для МДК 01.04:
-**.NET 10 / C# / ASP.NET Core / EF Core / SQLite (PostgreSQL — при наличии
-среды)**. Сквозной пример проходит через занятия: типы и коллекции → консоль →
-REST API + Swagger → EF Core → сортировка/фильтрация/пагинация.
-
-Дополнительные клиенты (Avalonia, React, Expo) добавляются только если они есть
-в `plan.yml`; иначе не тащить их в материалы.
-
 ## 3. Агенты и модели
 
 В пайплайне три роли:
@@ -107,17 +96,13 @@ REST API + Swagger → EF Core → сортировка/фильтрация/п�
 | Агент | Что делает | Скиллы |
 |---|---|---|
 | `course-architect-agent` | репозиторий, РП, КТП, `plan.yml`, README | `init-course-repository`, `create-rp`, `create-ktp`, `build-course-plan` |
-| `content-agent` | лекции, практики, самостоятельные, презентации, HTML, доски | `write-deep-lecture`, `write-guided-practice`, `build-presentation`, `build-presentation-html`, `build-presentation-board` |
+| `content-agent` | лекции, практики, самостоятельные, презентации, доски | `write-deep-lecture`, `write-guided-practice`, `build-presentation`, `build-presentation-board` |
 | `methodist-agent` | проверка по рубрикам и слепой прогон практики | рубрики + режим студента |
 
-Модель — настройка профиля в `.agents/model-profiles.yml`:
-
-- `flash` — все на `deepseek-v4.1-flash`;
-- `subq` — все на `subq-savant-1.4-free`;
-- `three` — архитектор GLM-5.4, контент MiniMax-M4, методист Kimi-K3.1-Pro.
-
+Модель явно записана в каждой карточке агента, а допустимые модели роли — в
+`.opencode/agents/models.yml`; проверка — `python3 scripts/check_agents.py`.
 Сильная модель не отменяет ворота: методист проверяет тот же материал, что
-написал контент-агент, и не должен быть на той же модели, что автор.
+написал контент-агент.
 
 ## 4. Обязательные проверки
 
@@ -135,15 +120,8 @@ REST API + Swagger → EF Core → сортировка/фильтрация/п�
 
 - лекция: объяснение, схема процесса/архитектуры, код, проверка понимания;
 - практика: шаги с командами, реальный вывод, скриншоты, тесты, критерии, эталон;
-- презентация: исходник слайдов, заметки, PDF или доска;
+- презентация: исходник слайдов, заметки, PPTX/PDF или доска;
 - исходники схем и скриншотов в Git;
 - отчёт: что сработало, что нет, что меняем в пайплайне.
 
-## 6. Ограничения текущей машины
 
-- нет физического телефона; мобильное — Expo web;
-- Avalonia и desktop-клиенты — под Xvfb;
-- DBeaver CE — локально; резерв `dbvr` CLI/CloudBeaver;
-- Docker есть, но для теста достаточно SQLite;
-- free-модель доступна только через VPN и wrapper
-  `/tmp/opencode/opencode-proxy` (`opencode --standalone` + proxy env).

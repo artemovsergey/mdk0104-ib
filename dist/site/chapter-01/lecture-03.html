@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Объектно-ориентированное программирование</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="объектно-ориентированное-программирование">Объектно-ориентированное программирование</h1>
+<p><strong>Цель лекции:</strong> научиться раскладывать задачу на классы и объекты и осознанно выбирать между наследованием, интерфейсом и композицией.</p>
+<p><strong>Аудитория:</strong> студенты 3 курса, группа ИБ-243. В главе 1 уже пройдены основы C# и .NET, типы данных, ветвление, циклы, массивы и коллекции.</p>
+<h2 id="план-лекции">План лекции</h2>
+<ol type="1">
+<li>Класс и объект: состояние и поведение</li>
+<li>Инкапсуляция: закрытое состояние и свойства</li>
+<li>Наследование: общее устройство и расширение</li>
+<li>Полиморфизм: virtual, override и выбор метода</li>
+<li>Абстрактные классы: неполный базовый тип</li>
+<li>Интерфейсы: контракт без состояния</li>
+<li>Композиция и выбор инструмента</li>
+</ol>
+<h2 id="класс-и-объект-состояние-и-поведение">1. Класс и объект: состояние и поведение</h2>
+<p>Библиотека хранит тысячи книг, но каталог устроен для каждой одинаково: автор, название, число страниц, полка. Если описывать запись отдельными переменными <code>title1</code>, <code>pages1</code>, <code>title2</code>, <code>pages2</code>, поля быстро размножатся, а связь между ними потеряется. Нужен собственный тип, который объединяет значения и действия над ними.</p>
+<p>Класс — это тип, который описывает набор полей и методов будущих объектов. Поля хранят состояние, методы задают поведение. Объект — конкретный экземпляр класса, созданный оператором <code>new</code>. Класс похож на чертёж, объект — на изделие по этому чертежу. Один класс порождает сколько угодно объектов, и каждый хранит собственные значения полей.</p>
+<p>Устройство класса стоит разобрать по частям. Поле объявляется внутри класса и существует в каждом объекте отдельно. Метод получает доступ к полям того объекта, для которого вызван; этот объект внутри метода доступен как <code>this</code>. Конструктор носит имя класса, выполняется при <code>new</code> и приводит новый объект в согласованное состояние. Член с ключевым словом <code>static</code> принадлежит типу, а не объекту: <code>Book.Created</code> один на все книги.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Book</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> Created<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">=</span> <span class="st">&quot;&quot;</span><span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Pages<span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Book</span><span class="op">(</span><span class="dt">string</span> title<span class="op">,</span> <span class="dt">int</span> pages<span class="op">)</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> title<span class="op">;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        Pages <span class="op">=</span> pages<span class="op">;</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>        Created<span class="op">++;</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Title}: {Pages} с.&quot;</span><span class="op">;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb2"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>Book first <span class="op">=</span> <span class="kw">new</span> <span class="fu">Book</span><span class="op">(</span><span class="st">&quot;CLR via C#&quot;</span><span class="op">,</span> <span class="dv">896</span><span class="op">);</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>Book second <span class="op">=</span> <span class="kw">new</span> <span class="fu">Book</span><span class="op">(</span><span class="st">&quot;C# in Depth&quot;</span><span class="op">,</span> <span class="dv">528</span><span class="op">);</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>second<span class="op">.</span><span class="fu">Pages</span> <span class="op">=</span> <span class="dv">550</span><span class="op">;</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>first<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>second<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;создано книг: {Book.Created}&quot;</span><span class="op">);</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>Book alias <span class="op">=</span> first<span class="op">;</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>alias<span class="op">.</span><span class="fu">Pages</span> <span class="op">=</span> <span class="dv">900</span><span class="op">;</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;first.Pages = {first.Pages}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- class
+CLR via C#: 896 с.
+C# in Depth: 550 с.
+создано книг: 2
+first.Pages = 900</code></pre>
+<p>Разберём вывод. <code>first</code> и <code>second</code> указывают на разные объекты, поэтому <code>second.Pages = 550</code> не задевает первую книгу. Счётчик <code>Created</code> увеличился дважды, хотя объявлен один раз: он относится к типу. Присваивание <code>Book alias = first</code> копирует не объект, а ссылку. После <code>alias.Pages = 900</code> новое значение видно и через <code>first</code>, ведь оба имени ведут к одному экземпляру.</p>
+<p>Частая ошибка — ожидать от присваивания ссылки независимую копию. Если нужна копия, её создают заново или реализуют клонирование осознанно. Другая ловушка — оставлять поля без инициализации и надеяться на удобные значения по умолчанию: ссылочные поля получат <code>null</code>, числовые — ноль.</p>
+<p>На схеме три переменные и два объекта: <code>first</code> и <code>alias</code> ведут к одному экземпляру, <code>second</code> — к другому.</p>
+<figure>
+<img src="assets/diagrams/2-l3/class-object.svg" alt="Класс Book как чертёж и два объекта, на которые ведут переменные" />
+<figcaption aria-hidden="true">Класс Book как чертёж и два объекта, на которые ведут переменные</figcaption>
+</figure>
+<p>Главная мысль раздела: класс задаёт тип, объект хранит состояние, а переменная класса хранит ссылку.</p>
+<h2 id="инкапсуляция-закрытое-состояние-и-свойства">2. Инкапсуляция: закрытое состояние и свойства</h2>
+<p>В примере из первого раздела поля открыты. Любой код может записать <code>book.Pages = -5</code>, и класс никак не помешает. Для каталога это терпимо, для долга читателя — нет: отрицательная задолженность сломает расчёты. Хочется, чтобы состояние менялось только по правилам.</p>
+<p>Инкапсуляция скрывает внутреннее состояние и разрешает менять его через проверенные операции. В C# для этого служат закрытые поля и свойства. Свойство выглядит как поле, но за чтение и запись отвечают методы доступа <code>get</code> и <code>set</code>. В сеттере можно проверить значение, а можно закрыть его от внешнего кода.</p>
+<p>Механика проста. Поле <code>lateFee</code> объявлено <code>private</code>, значит доступно только внутри <code>Reader</code>. Свойство <code>LateFee</code> отдаёт значение наружу, но сеттер помечен <code>private</code>: внешний код может читать долг, но не присваивать его напрямую. Метод <code>Charge</code> проверяет сумму и только потом меняет поле. Инвариант класса «долг неотрицателен» держится в одном месте.</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Reader</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">decimal</span> lateFee<span class="op">;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">Reader</span><span class="op">(</span><span class="dt">string</span> name<span class="op">)</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>        Name <span class="op">=</span> name<span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Name <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">decimal</span> LateFee</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>        get <span class="op">=&gt;</span> lateFee<span class="op">;</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>        <span class="kw">private</span> set</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(</span>value <span class="op">&lt;</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>                <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">ArgumentOutOfRangeException</span><span class="op">(</span><span class="fu">nameof</span><span class="op">(</span>value<span class="op">));</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a>            lateFee <span class="op">=</span> value<span class="op">;</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Charge</span><span class="op">(</span><span class="dt">decimal</span> amount<span class="op">)</span></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>amount <span class="op">&lt;=</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a>            <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">ArgumentOutOfRangeException</span><span class="op">(</span><span class="fu">nameof</span><span class="op">(</span>amount<span class="op">));</span></span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>        LateFee <span class="op">+=</span> amount<span class="op">;</span></span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Pay</span><span class="op">(</span><span class="dt">decimal</span> amount<span class="op">)</span> <span class="op">=&gt;</span> LateFee <span class="op">-=</span> amount<span class="op">;</span></span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- encapsulation
+Анна: долг 200
+Анна: долг 150
+Charge(-10): исключение</code></pre>
+<p>Что показывает вывод. Два начисления дают 200, платёж 50 уменьшает долг до 150. Попытка начислить минус десять приводит к исключению <code>ArgumentOutOfRangeException</code>, и долг остаётся прежним: проверка стоит до изменения поля. Если бы сеттер сначала записал значение, а потом бросил исключение, объект остался бы испорченным.</p>
+<p>Ошибка новичка — оставить публичное поле или публичный сеттер и считать, что инкапсуляция есть. Свойство без проверки лишь маскирует поле. Вторая ошибка — проверять вход после изменения состояния. Правило простое: сначала проверка, потом запись.</p>
+<p>Проверьте себя: что произойдёт при вызове <code>reader.Pay(1000)</code>? Присваивание в сеттере получит отрицательное значение, проверка сработает, и долг не изменится.</p>
+<h2 id="наследование-общее-устройство-и-расширение">3. Наследование: общее устройство и расширение</h2>
+<p>Печатная книга, электронная и аудиокнига одинаково имеют название и полку. Если копировать эти поля и метод <code>Location</code> в каждый класс, при первом изменении придётся править несколько копий. Общее устройство хочется описать один раз.</p>
+<p>Наследование позволяет производному классу получить члены базового и добавить собственные. Отношение читается как «является»: печатная книга является библиотечной единицей. Если такая фраза звучит странно, наследование выбрано неверно.</p>
+<p>Механика. Запись <code>class PrintedBook : LibraryItem</code> объявляет базовый класс после двоеточия. Конструктор производного класса вызывает конструктор базового через <code>: base(title, shelf)</code>: базовый класс должен получить свои поля до того, как производный начнёт работу. Модификатор <code>protected</code> открывает член производным классам, но закрывает внешнему коду. Публичные члены базового класса доступны через объект производного.</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> LibraryItem</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LibraryItem</span><span class="op">(</span><span class="dt">string</span> title<span class="op">,</span> <span class="dt">string</span> shelf<span class="op">)</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> title<span class="op">;</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>        Shelf <span class="op">=</span> shelf<span class="op">;</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Shelf <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">protected</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Location</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;«{Title}»: полка {Shelf}&quot;</span><span class="op">;</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb7"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> PrintedBook <span class="op">:</span> LibraryItem</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">PrintedBook</span><span class="op">(</span><span class="dt">string</span> title<span class="op">,</span> <span class="dt">string</span> shelf<span class="op">,</span> <span class="dt">int</span> pages<span class="op">)</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>title<span class="op">,</span> shelf<span class="op">)</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>        Pages <span class="op">=</span> pages<span class="op">;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Pages <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">MoveTo</span><span class="op">(</span><span class="dt">string</span> shelf<span class="op">)</span> <span class="op">=&gt;</span> Shelf <span class="op">=</span> shelf<span class="op">;</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Description</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Location()}, {Pages} с.&quot;</span><span class="op">;</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- inheritance
+«CLR via C#»: полка B-1, 896 с.
+«CLR via C#»: полка B-1
+item is PrintedBook: True</code></pre>
+<p>Разбор. <code>PrintedBook</code> не объявляет <code>Title</code> и <code>Location</code>, но пользуется ими: они унаследованы. Метод <code>MoveTo</code> меняет <code>Shelf</code> изнутри производного класса, где <code>protected</code>-сеттер доступен. Строка <code>LibraryItem item = book</code> допустима: ссылка на производный объект расширяется до базового типа. Проверка <code>item is PrintedBook</code> подтверждает фактический тип.</p>
+<p>Типичная ловушка — наследовать ради переиспользования одного метода, когда отношение «является» ложно. Класс <code>Library : List&lt;Book&gt;</code> выглядит удобно, но библиотека не является списком книг: она содержит список. Другая ошибка — пытаться присвоить <code>protected</code>-член снаружи и удивляться ошибке компилятора.</p>
+<p>Спросите себя: почему строка <code>book.Shelf = "B-1"</code> не компилируется, а <code>book.MoveTo("B-1")</code> работает? Сеттер <code>protected</code>, и внешний код к нему не допускается.</p>
+<h2 id="полиморфизм-virtual-override-и-выбор-метода">4. Полиморфизм: virtual, override и выбор метода</h2>
+<p>Каталог смешивает печатные книги, электронные и аудио. Нужно вывести описание каждой записи, не разбирая тип через длинную цепочку <code>if</code>. С ростом числа видов такая цепочка станет хрупкой: новый тип придётся добавлять во все места.</p>
+<p>Полиморфизм позволяет вызвать один и тот же метод у разных объектов и получить разное поведение. Базовый класс объявляет метод <code>virtual</code>, производные переопределяют его словом <code>override</code>. Вызов через ссылку базового типа выбирает реализацию по фактическому типу объекта, а не по типу переменной.</p>
+<p>Механика опирается на таблицу виртуальных методов. У объекта с виртуальными методами есть ссылка на таблицу, где записано, какая реализация соответствует его типу. Компилятор проверяет только, что у типа ссылки есть метод с такой сигнатурой. Решение о конкретной реализации принимает среда выполнения во время вызова. Вызов <code>base.Describe()</code> из переопределения выполняет версию базового класса.</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> MediaItem</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">MediaItem</span><span class="op">(</span><span class="dt">string</span> title<span class="op">)</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> title<span class="op">;</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">virtual</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;«{Title}»&quot;</span><span class="op">;</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> EBook <span class="op">:</span> MediaItem</span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">EBook</span><span class="op">(</span><span class="dt">string</span> title<span class="op">,</span> <span class="dt">int</span> pages<span class="op">)</span> <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>title<span class="op">)</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>        Pages <span class="op">=</span> pages<span class="op">;</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Pages <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{base.Describe()}, {Pages} с.&quot;</span><span class="op">;</span></span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>У <code>AudioBook</code> своя версия <code>Describe</code>, она выводит длительность в минутах. Список ниже хранит все виды вместе:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>MediaItem<span class="op">&gt;</span> items <span class="op">=</span> <span class="kw">new</span> List<span class="op">&lt;</span>MediaItem<span class="op">&gt;</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">EBook</span><span class="op">(</span><span class="st">&quot;CLR via C#&quot;</span><span class="op">,</span> <span class="dv">896</span><span class="op">),</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">AudioBook</span><span class="op">(</span><span class="st">&quot;C# in Depth&quot;</span><span class="op">,</span> TimeSpan<span class="op">.</span><span class="fu">FromMinutes</span><span class="op">(</span><span class="dv">310</span><span class="op">)),</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">MediaItem</span><span class="op">(</span><span class="st">&quot;Каталог&quot;</span><span class="op">),</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>MediaItem item <span class="kw">in</span> items<span class="op">)</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>item<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- polymorphism
+«CLR via C#», 896 с.
+«C# in Depth», 310 мин.
+«Каталог»</code></pre>
+<p>Разбор. Список хранит ссылки <code>MediaItem</code>, но объекты разные. На первой итерации <code>item.Describe()</code> выполняет <code>EBook.Describe</code>, на второй — <code>AudioBook.Describe</code>, на третьей — базовую версию. Ни одного приведения типа не понадобилось.</p>
+<p>Типичная ошибка — объявить в производном классе <code>new</code> вместо <code>override</code>. Метод спрячется, и вызов через базовую ссылку вернёт базовое поведение. Вторая ошибка — забыть <code>virtual</code> в базовом классе: переопределять будет нечего.</p>
+<p>Проверьте себя: что выведет <code>MediaItem item = new AudioBook(...); item.Describe();</code>? Версию <code>AudioBook</code>, потому что тип объекта важнее типа ссылки.</p>
+<p>Схема показывает иерархию и путь вызова.</p>
+<figure>
+<img src="assets/diagrams/2-l3/dispatch.svg" alt="Иерархия MediaItem и выбор переопределённого метода" />
+<figcaption aria-hidden="true">Иерархия MediaItem и выбор переопределённого метода</figcaption>
+</figure>
+<h2 id="абстрактные-классы-неполный-базовый-тип">5. Абстрактные классы: неполный базовый тип</h2>
+<p>У любого займа есть читатель и срок, но штраф считается по-разному для короткого и долгого. Заём сам по себе не существует: в библиотеке всегда выдают конкретный вид. Создавать объект <code>Loan</code> бессмысленно, и хочется запретить это на уровне типа.</p>
+<p>Абстрактный класс описывает неполный тип: его нельзя создать напрямую, но можно наследовать. Абстрактный метод объявляет сигнатуру без тела, и каждый наследник обязан дать реализацию. Обычные методы абстрактного класса могут пользоваться абстрактными как частью общего сценария.</p>
+<p>Механика. Ключевое слово <code>abstract</code> ставится и перед классом, и перед методом. Класс-наследник помечает реализацию <code>override</code>. Компилятор не даст создать <code>new Loan(...)</code> и не пропустит наследника, который не реализовал <code>Fine</code>. Метод <code>Contract</code> задаёт шаблон: он одинаков для всех займов, но вызывает <code>Fine</code>, реализация которого различается.</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">abstract</span> <span class="kw">class</span> Loan</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="fu">Loan</span><span class="op">(</span><span class="dt">string</span> reader<span class="op">,</span> <span class="dt">int</span> days<span class="op">)</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>        Reader <span class="op">=</span> reader<span class="op">;</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>        Days <span class="op">=</span> days<span class="op">;</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Reader <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Days <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">abstract</span> <span class="dt">decimal</span> <span class="fu">Fine</span><span class="op">();</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Contract</span><span class="op">()</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> $<span class="st">&quot;{Reader}: {Days} дн., штраф {Fine():F2} ₽&quot;</span><span class="op">;</span></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ShortLoan <span class="op">:</span> Loan</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">ShortLoan</span><span class="op">(</span><span class="dt">string</span> reader<span class="op">,</span> <span class="dt">int</span> days<span class="op">)</span> <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>reader<span class="op">,</span> days<span class="op">)</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">decimal</span> <span class="fu">Fine</span><span class="op">()</span> <span class="op">=&gt;</span> Days <span class="op">&gt;</span> <span class="dv">14</span> <span class="op">?</span> <span class="op">(</span>Days <span class="op">-</span> <span class="dv">14</span><span class="op">)</span> <span class="op">*</span> <span class="dv">10</span>m <span class="op">:</span> <span class="dv">0</span>m<span class="op">;</span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- abstract
+Анна: 20 дн., штраф 60.00 ₽
+Борис: 45 дн., штраф 75.00 ₽</code></pre>
+<p>Разбор. <code>Contract</code> объявлен один раз, но подставляет разные штрафы: для короткого займа 60 рублей, для долгого 75. Это шаблонный метод: общий алгоритм живёт в базовом классе, отдельные шаги достаются наследникам. Обратите внимание на формат <code>{Fine():F2}</code>: он задаёт два знака после запятой.</p>
+<p>Типичная ошибка — заводить абстрактный класс там, где хватает интерфейса, или забыть <code>override</code> и получить ошибку компилятора. Ещё одна ловушка — вызывать виртуальный или абстрактный метод из конструктора: объект ещё не сконструирован, и наследник может увидеть несогласованное состояние.</p>
+<p>Проверьте себя: можно ли объявить <code>abstract</code> метод в неабстрактном классе? Нет, компилятор потребует пометить абстрактным и сам класс.</p>
+<h2 id="интерфейсы-контракт-без-состояния">6. Интерфейсы: контракт без состояния</h2>
+<p>Уведомление о выдаче книги может уйти по электронной почте, в SMS или в мессенджер. Классы разные, общего состояния у них нет, но действие одно: отправить текст. Наследование от общего предка протащило бы поля, которых нет.</p>
+<p>Интерфейс задаёт контракт: набор сигнатур без реализации и без состояния. Класс, который реализует интерфейс, обязуется предоставить все его члены. Переменная интерфейсного типа может ссылаться на любой объект, который этот интерфейс реализует.</p>
+<p>Механика. Интерфейс объявляется словом <code>interface</code>, реализация записывается после двоеточия: <code>class EmailNotifier : INotifier</code>. Соглашение об именовании начинается с буквы <code>I</code>. Один класс может реализовать несколько интерфейсов через запятую. Члены интерфейса публичны, и реализация тоже должна быть публичной.</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="kw">interface</span> INotifier</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> Channel <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> <span class="fu">Send</span><span class="op">(</span><span class="dt">string</span> text<span class="op">);</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> EmailNotifier <span class="op">:</span> INotifier</span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Channel <span class="op">=&gt;</span> <span class="st">&quot;email&quot;</span><span class="op">;</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Send</span><span class="op">(</span><span class="dt">string</span> text<span class="op">)</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;[email] {text}&quot;</span><span class="op">);</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> SmsNotifier <span class="op">:</span> INotifier</span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Channel <span class="op">=&gt;</span> <span class="st">&quot;sms&quot;</span><span class="op">;</span></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Send</span><span class="op">(</span><span class="dt">string</span> text<span class="op">)</span></span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;[sms] {text}&quot;</span><span class="op">);</span></span>
+<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- interface
+[email] книга доступна (email)
+[sms] книга доступна (sms)</code></pre>
+<p>Разбор. Массив <code>INotifier[]</code> хранит разные объекты; <code>Send</code> и <code>Channel</code> выбираются по фактическому типу. Классы не связаны наследованием, их объединяет только контракт.</p>
+<p>Типичная ошибка — пытаться хранить в интерфейсе поле или объявлять конструктор. Интерфейс описывает поведение, а не состояние. Вторая ошибка — забыть реализовать один из членов: компилятор укажет на неполную реализацию.</p>
+<p>Проверьте себя: можно ли одному классу реализовать два интерфейса? Да, и это обычный приём.</p>
+<h2 id="композиция-и-выбор-инструмента">7. Композиция и выбор инструмента</h2>
+<p>Сервис выдачи книги отправляет уведомление. Если унаследовать сервис от <code>EmailNotifier</code>, он навсегда окажется привязан к почте. Завтра понадобится SMS, послезавтра мессенджер, и каждый вариант потребует нового класса-наследника.</p>
+<p>Композиция означает, что объект содержит другой объект и передаёт ему часть работы. Зависимость выражают через интерфейс: сервису достаточно знать, что поставщик умеет <code>Send</code>. Как именно он это делает, сервис не знает и знать не должен.</p>
+<p>Механика. Поле <code>private readonly INotifier notifier</code> хранит зависимость. Конструктор принимает её снаружи и присваивает. Метод <code>Issue</code> делегирует отправку. В демонстрации один и тот же <code>LoanService</code> получает почту, SMS и тестовый громкий канал. Класс сервиса при этом не меняется.</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> LoanService</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> INotifier notifier<span class="op">;</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LoanService</span><span class="op">(</span>INotifier notifier<span class="op">)</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">notifier</span> <span class="op">=</span> notifier<span class="op">;</span></span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Issue</span><span class="op">(</span><span class="dt">string</span> reader<span class="op">,</span> <span class="dt">string</span> bookTitle<span class="op">)</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>        notifier<span class="op">.</span><span class="fu">Send</span><span class="op">(</span>$<span class="st">&quot;{reader}: выдана «{bookTitle}»&quot;</span><span class="op">);</span></span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- composition
+[email] Анна: выдана «CLR via C#»
+[sms] Борис: выдана «C# in Depth»
+!!! Вера: выдана «Каталог»</code></pre>
+<p>Разбор. Поведение собирается из частей. Замена <code>EmailNotifier</code> на <code>SmsNotifier</code> не требует правки <code>LoanService</code>. Это и есть принцип «предпочитайте композицию наследованию».</p>
+<p>Типичная ошибка — создавать зависимость внутри конструктора: <code>new EmailNotifier()</code> жёстко прибивает сервис к одной реализации. Другая ошибка — наследовать сервис от уведомителя ради единственного метода.</p>
+<p>Проверьте себя: что нужно изменить, чтобы добавить уведомление в мессенджер? Реализовать <code>INotifier</code> и передать новый объект в конструктор; <code>LoanService</code> останется прежним.</p>
+<p>Схема сводит три инструмента вместе.</p>
+<figure>
+<img src="assets/diagrams/2-l3/choice.svg" alt="Наследование, интерфейс и композиция решают разные задачи" />
+<figcaption aria-hidden="true">Наследование, интерфейс и композиция решают разные задачи</figcaption>
+</figure>
+<h2 id="соответствие-результатам-освоения">Соответствие результатам освоения</h2>
+<ul>
+<li><strong>ПК 1.2.</strong> Разделы 1–7 показывают, как проектировать модуль из классов: состояние, проверки, иерархии и зависимости.</li>
+<li><strong>ОК 01.</strong> Раздел 7 учит выбирать инструмент под задачу, а не применять первый знакомый приём.</li>
+</ul>
+<h2 id="резюме">Резюме</h2>
+<ul>
+<li>Класс описывает тип, объект хранит состояние, переменная класса хранит ссылку.</li>
+<li>Приватные поля и свойства с проверками удерживают инварианты объекта.</li>
+<li>Наследование выражает отношение «является» и переиспользует общее устройство.</li>
+<li><code>virtual</code> и <code>override</code> дают выбор метода по фактическому типу объекта.</li>
+<li>Абстрактный класс задаёт неполный тип и шаблонный сценарий.</li>
+<li>Интерфейс описывает контракт без состояния, и один класс может реализовать несколько контрактов.</li>
+<li>Композиция собирает поведение из частей и позволяет заменять зависимости.</li>
+</ul>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Чем класс отличается от объекта и что хранит переменная класса?</li>
+<li>Зачем поле делают приватным, если снаружи есть свойство?</li>
+<li>Что даёт модификатор <code>protected</code> и чем он отличается от <code>private</code>?</li>
+<li>Как работает виртуальный вызов и почему тип объекта важнее типа ссылки?</li>
+<li>Почему абстрактный класс нельзя создать напрямую?</li>
+<li>Чем интерфейс отличается от абстрактного класса?</li>
+<li>Когда композиция лучше наследования?</li>
+<li>Что произойдёт, если объявить метод с <code>new</code> вместо <code>override</code>?</li>
+</ol>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>ОЛ 1. Макарова Н. В. Основы программирования: учебник и практикум. Москва: КноРус, 2023.</li>
+<li>ИР 6. Объектно-ориентированное программирование в C#: https://learn.microsoft.com/ru-ru/dotnet/csharp/fundamentals/object-oriented/</li>
+<li>ИР 7. Классы: https://learn.microsoft.com/ru-ru/dotnet/csharp/programming-guide/classes-and-structs/classes</li>
+<li>ИР 8. Наследование: https://learn.microsoft.com/ru-ru/dotnet/csharp/programming-guide/classes-and-structs/inheritance</li>
+<li>ИР 9. Интерфейсы: https://learn.microsoft.com/ru-ru/dotnet/csharp/programming-guide/interfaces/</li>
+<li>Демонстрационный проект: <code>course/chapter-02/assets/exec/2-l3/</code>.</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

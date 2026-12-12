@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Использование Task и async/await</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-13.-использование-task-и-asyncawait">Практическая работа 13. Использование Task и async/await</h1>
+<p><strong>Тема:</strong> асинхронное программирование в C#: <code>Task</code>, <code>async/await</code>, отмена операций и обработка исключений. <strong>Аудитория:</strong> ИБ-243, специальность 09.02.07 «Информационные системы и программирование». <strong>Время:</strong> 2 часа. <strong>Пререквизиты:</strong> лекция «Основы многопоточности и асинхронности» (занятие 10, <code>lecture-04.md</code>). <strong>Вариант:</strong> номер варианта совпадает с номером бригады; таблица вариантов находится в разделе «Варианты заданий».</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Научиться писать асинхронные методы, которые возвращают <code>Task</code> и <code>Task&lt;T&gt;</code>, освобождают поток на время ожидания и корректно завершаются при отмене или ошибке. Работа формирует ПК 1.3 (отладка программных модулей специализированными средствами) и ОК 05 (устная и письменная коммуникация на государственном языке: отчёт о прогоне и объяснение причин зависания).</p>
+<p>В результате вы:</p>
+<ul>
+<li>напишете <code>async</code>-метод с <code>await</code> и проверите результат тестом;</li>
+<li>сравните <code>Task.Run</code> и <code>new Thread</code> по признаку потока из пула;</li>
+<li>соберёте <code>Task.WhenAll</code> и <code>Task.WhenAny</code> и объясните порядок результатов;</li>
+<li>отмените операцию через <code>CancellationToken</code> до старта и после нескольких шагов;</li>
+<li>поймаете исключение из <code>await</code> и увидите <code>AggregateException</code> у <code>Task.Wait</code>;</li>
+<li>воспроизведёте потерю исключения из <code>async void</code>;</li>
+<li>получите взаимную блокировку на <code>.Result</code> и снимете её <code>ConfigureAwait(false)</code>;</li>
+<li>сведёте <code>Thread</code>, <code>Task</code> и <code>async/await</code> в один отчёт.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>Дерево решения:</p>
+<pre class="text"><code>solutions/practice-08/
+├── Practice08.slnx
+├── src/Practice08/
+│   ├── Practice08.csproj
+│   ├── Program.cs
+│   ├── ReportBuilder.cs
+│   ├── PoolCompare.cs
+│   ├── BatchRunner.cs
+│   ├── CancellableWork.cs
+│   ├── FailureLab.cs
+│   ├── FireAndForget.cs
+│   ├── SingleThreadContext.cs
+│   ├── DeadlockLab.cs
+│   └── ToolCompare.cs
+└── tests/Practice08.Tests/
+    ├── Practice08.Tests.csproj
+    ├── ReportBuilderTests.cs
+    ├── PoolCompareTests.cs
+    ├── BatchRunnerTests.cs
+    ├── CancellableWorkTests.cs
+    ├── FailureLabTests.cs
+    ├── FireAndForgetTests.cs
+    ├── DeadlockLabTests.cs
+    └── ToolCompareTests.cs</code></pre>
+<p>Итоговое состояние: <code>dotnet test solutions/practice-08/Practice08.slnx</code> показывает 19 пройденных тестов, а <code>dotnet run --project solutions/practice-08/src/Practice08</code> печатает отчёт по всем разобранным механизмам.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p><strong>Task</strong> описывает единицу работы, которая завершится позже: у неё есть состояние (<code>Created</code>, <code>Running</code>, <code>RanToCompletion</code>, <code>Faulted</code>, <code>Canceled</code>) и результат или исключение. <strong>async/await</strong> не создаёт поток: компилятор превращает метод в машину состояний, при <code>await</code> подписывается на завершение задачи и возвращает управление вызывающему коду. Продолжение выполнится на потоке, который предоставит контекст синхронизации или пул.</p>
+<p><strong>Пул потоков</strong> переиспользует готовые потоки: <code>Task.Run</code> ставит работу в очередь пула, а <code>new Thread</code> создаёт отдельный поток операционной системы. <strong>Task.WhenAll</strong> ждёт все задачи и возвращает результаты в порядке передачи, <strong>Task.WhenAny</strong> возвращает первую завершившуюся задачу.</p>
+<p><strong>Отмена</strong> в .NET кооперативная: <code>CancellationTokenSource</code> выставляет флаг, а <code>CancellationToken</code> передают в методы, которые проверяют его в безопасных точках. <strong>Исключение</strong> сохраняется внутри задачи: <code>await</code> выбрасывает исходное исключение, а <code>Task.Wait</code> и <code>.Result</code> заворачивают его в <code>AggregateException</code>. <strong>async void</strong> не возвращает задачу, поэтому вызывающий код не может дождаться завершения или поймать ошибку.</p>
+<p>Подробный разбор этих понятий и примеры с потоками - в лекции <a href="lecture-04.html">«Основы многопоточности и асинхронности»</a> (занятие 10).</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-напишите-async-метод-с-task-и-await">Шаг 1. Напишите async-метод с Task и await</h3>
+<p><strong>Зачем.</strong> Нужен проект, в котором асинхронный метод можно проверить тестом, а не «на глаз». <code>ReportBuilder</code> собирает отчёт из строк: обрезает пробелы, пропускает пустые строки и соединяет остальные. <code>await Task.Yield()</code> на каждой строке имитирует точку, где метод отдаёт управление, поэтому продолжение действительно проходит через механизм <code>await</code>, а не выполняется целиком синхронно.</p>
+<p><strong>Выполните.</strong> В личной копии курса (каталог эталона <code>solutions/practice-08</code> не трогайте; формат <code>slnx</code> поддерживает .NET SDK 9+, здесь 10.0):</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> solutions/practice-08</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> solutions/practice-08</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice08 <span class="at">--format</span> slnx</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-o</span> src/Practice08</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-o</span> tests/Practice08.Tests</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln add src/Practice08/Practice08.csproj</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln add tests/Practice08.Tests/Practice08.Tests.csproj</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice08.Tests reference src/Practice08</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice08.Tests/UnitTest1.cs</span></code></pre></div>
+<p>В PowerShell последняя команда выглядит так: <code>Remove-Item tests/Practice08.Tests/UnitTest1.cs</code>.</p>
+<p>Создайте <code>src/Practice08/ReportBuilder.cs</code>:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> ReportBuilder</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> <span class="fu">BuildAsync</span><span class="op">(</span>IEnumerable<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> lines<span class="op">)</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> kept <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>        <span class="kw">foreach</span> <span class="op">(</span><span class="dt">string</span> line <span class="kw">in</span> lines<span class="op">)</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>            await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>            <span class="dt">string</span> trimmed <span class="op">=</span> line<span class="op">.</span><span class="fu">Trim</span><span class="op">();</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(</span>trimmed<span class="op">.</span><span class="fu">Length</span> <span class="op">&gt;</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>                kept<span class="op">.</span><span class="fu">Add</span><span class="op">(</span>trimmed<span class="op">);</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="dt">string</span><span class="op">.</span><span class="fu">Join</span><span class="op">(</span><span class="st">&quot;; &quot;</span><span class="op">,</span> kept<span class="op">);</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">CountAsync</span><span class="op">(</span>IEnumerable<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> lines<span class="op">)</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> report <span class="op">=</span> await <span class="fu">BuildAsync</span><span class="op">(</span>lines<span class="op">);</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> report<span class="op">.</span><span class="fu">Length</span><span class="op">;</span></span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/ReportBuilderTests.cs</code>:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ReportBuilderTests</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">BuildAsync_ObresaetProbely_IPropyskaetPustye</span><span class="op">()</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> report <span class="op">=</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>            await ReportBuilder<span class="op">.</span><span class="fu">BuildAsync</span><span class="op">([</span><span class="st">&quot; первая &quot;</span><span class="op">,</span> <span class="st">&quot;&quot;</span><span class="op">,</span> <span class="st">&quot;вторая&quot;</span><span class="op">]);</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;первая; вторая&quot;</span><span class="op">,</span> report<span class="op">);</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CountAsync_PustojVhod_Nol</span><span class="op">()</span></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">0</span><span class="op">,</span> await ReportBuilder<span class="op">.</span><span class="fu">CountAsync</span><span class="op">([]));</span></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> При создании проектов:</p>
+<pre class="text"><code>The template &quot;Solution File&quot; was created successfully.
+The template &quot;Console App&quot; was created successfully.
+The template &quot;xUnit Test Project&quot; was created successfully.
+Project `src/Practice08/Practice08.csproj` added to the solution.
+Project `tests/Practice08.Tests/Practice08.Tests.csproj` added to the solution.</code></pre>
+<p>Строки восстановления пакетов (<code>Restoring ...</code>, <code>Restore succeeded</code>) могут появляться между этими сообщениями: их состав зависит от кэша NuGet.</p>
+<p><strong>Проверка.</strong> Запустите тесты первого шага:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test <span class="at">--nologo</span> <span class="at">--filter</span> <span class="st">&quot;FullyQualifiedName~ReportBuilderTests&quot;</span></span></code></pre></div>
+<p>Фрагмент вывода:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2</code></pre>
+<p>Второй тест возвращает 0, потому что пустой список даёт пустую строку отчёта. Обратите внимание: тестовый метод объявлен <code>async Task</code>, а не <code>async void</code>, иначе xUnit не дождался бы его завершения.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/3-p8/step01-async.png" alt="Прогон ReportBuilderTests: два теста прошли" />
+<figcaption aria-hidden="true">Прогон ReportBuilderTests: два теста прошли</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Ошибка <code>CS0246: не найден тип ReportBuilder</code> означает, что тестовый проект не видит библиотеку: проверьте <code>dotnet list tests/Practice08.Tests reference</code> и повторите <code>dotnet add tests/Practice08.Tests reference src/Practice08</code>. Если тест падает с <code>Assert.Equal() Failure</code>, распечатайте входной список: возможно, в нём есть строка из одних пробелов, которую <code>Trim</code> превращает в пустую, и её нужно пропустить до добавления в <code>kept</code>.</p>
+<h3 id="шаг-2.-сравните-task.run-с-new-thread">Шаг 2. Сравните Task.Run с new Thread</h3>
+<p><strong>Зачем.</strong> <code>Task.Run</code> и <code>new Thread</code> выглядят похоже: оба выполняют код параллельно. Разница в том, кто создаёт поток. Пул переиспользует готовые потоки, а <code>new Thread</code> каждый раз создаёт новый поток операционной системы с собственным стеком. Тест с <code>IsThreadPoolThread</code> показывает это различие фактом, а не словами.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice08/PoolCompare.cs</code>:</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Runtime</span><span class="op">.</span><span class="fu">CompilerServices</span><span class="op">;</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> record <span class="fu">PoolReport</span><span class="op">(</span><span class="dt">bool</span> TaskRunInPool<span class="op">,</span> <span class="dt">bool</span> NewThreadInPool<span class="op">);</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> PoolCompare</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span>PoolReport<span class="op">&gt;</span> <span class="fu">RunAsync</span><span class="op">()</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> taskRunInPool <span class="op">=</span> await Task<span class="op">.</span><span class="fu">Run</span><span class="op">(</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>            <span class="op">()</span> <span class="op">=&gt;</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsThreadPoolThread</span><span class="op">);</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> newThreadInPool <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a>        Thread own <span class="op">=</span> <span class="kw">new</span><span class="op">(</span></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>            <span class="op">()</span> <span class="op">=&gt;</span> newThreadInPool <span class="op">=</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsThreadPoolThread</span><span class="op">);</span></span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>        own<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>        own<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">PoolReport</span><span class="op">(</span>taskRunInPool<span class="op">,</span> newThreadInPool<span class="op">);</span></span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">CaptureBeforeAwaitAsync</span><span class="op">(</span>StrongBox<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> seen<span class="op">)</span></span>
+<span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a>        seen<span class="op">.</span><span class="fu">Value</span> <span class="op">=</span> Environment<span class="op">.</span><span class="fu">CurrentManagedThreadId</span><span class="op">;</span></span>
+<span id="cb8-26"><a href="#cb8-26" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Environment<span class="op">.</span><span class="fu">CurrentManagedThreadId</span><span class="op">;</span></span>
+<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/PoolCompareTests.cs</code>:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Runtime</span><span class="op">.</span><span class="fu">CompilerServices</span><span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> PoolCompareTests</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">RunAsync_TaskRunVPule_NewThreadNet</span><span class="op">()</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>        PoolReport report <span class="op">=</span> await PoolCompare<span class="op">.</span><span class="fu">RunAsync</span><span class="op">();</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>report<span class="op">.</span><span class="fu">TaskRunInPool</span><span class="op">);</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>report<span class="op">.</span><span class="fu">NewThreadInPool</span><span class="op">);</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CaptureBeforeAwaitAsync_DoPervogoAwait_TotZhePotok</span><span class="op">()</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> caller <span class="op">=</span> Environment<span class="op">.</span><span class="fu">CurrentManagedThreadId</span><span class="op">;</span></span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>        StrongBox<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> seen <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> task <span class="op">=</span> PoolCompare<span class="op">.</span><span class="fu">CaptureBeforeAwaitAsync</span><span class="op">(</span>seen<span class="op">);</span></span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>caller<span class="op">,</span> seen<span class="op">.</span><span class="fu">Value</span><span class="op">);</span></span>
+<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>        await task<span class="op">;</span></span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Компиляция без ошибок, прогон:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2</code></pre>
+<p><strong>Проверка.</strong> Выполните <code>dotnet test --nologo --filter "FullyQualifiedName~PoolCompareTests"</code>. Первый тест доказывает: код <code>Task.Run</code> выполняется на потоке пула, а код <code>new Thread</code> - нет. Второй тест доказывает: до первого <code>await</code> асинхронный метод выполняется синхронно на потоке вызывающего, поэтому <code>CaptureBeforeAwaitAsync</code> успевает записать тот же <code>ManagedThreadId</code>, что был у теста. После <code>await Task.Yield()</code> продолжение может получить другой поток пула, и возвращённый идентификатор уже не обязан совпадать.</p>
+<p><strong>Скриншот.</strong> Снимок шага не снимался: обе проверки видны в выводе <code>dotnet test</code>, а сводный прогон есть в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Если <code>TaskRunInPool</code> оказался <code>False</code>, проверьте, что работа передаётся именно в <code>Task.Run</code>, а не вызывается напрямую: прямой вызов лямбды выполнится на текущем потоке. Если <code>seen.Value</code> не совпадает с <code>caller</code>, значит, вы записали идентификатор после <code>await</code>: до первого <code>await</code> метод ещё не переключался на другой поток.</p>
+<h3 id="шаг-3.-соберите-task.whenall-и-task.whenany">Шаг 3. Соберите Task.WhenAll и Task.WhenAny</h3>
+<p><strong>Зачем.</strong> Когда задач несколько, нужны два разных вопроса: «дождись всех» и «кто закончил первым». <code>WhenAll</code> возвращает массив результатов в порядке передачи задач, даже если завершились они в другом порядке. <code>WhenAny</code> возвращает первую завершившуюся задачу, но не её значение: значение нужно достать вторым <code>await</code>.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice08/BatchRunner.cs</code>:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> record <span class="fu">BatchReport</span><span class="op">(</span><span class="dt">int</span> Winner<span class="op">,</span> <span class="dt">int</span><span class="op">[]</span> All<span class="op">);</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> BatchRunner</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">[]&gt;</span> <span class="fu">WhenAllOrderedAsync</span><span class="op">(</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>        <span class="kw">params</span> Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;[]</span> tasks<span class="op">)</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> await Task<span class="op">.</span><span class="fu">WhenAll</span><span class="op">(</span>tasks<span class="op">);</span></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span>T<span class="op">&gt;</span> FirstCompletedAsync<span class="op">&lt;</span>T<span class="op">&gt;(</span><span class="kw">params</span> Task<span class="op">&lt;</span>T<span class="op">&gt;[]</span> tasks<span class="op">)</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span>T<span class="op">&gt;</span> first <span class="op">=</span> await Task<span class="op">.</span><span class="fu">WhenAny</span><span class="op">(</span>tasks<span class="op">);</span></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> await first<span class="op">;</span></span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span>BatchReport<span class="op">&gt;</span> <span class="fu">RunControlledAsync</span><span class="op">()</span></span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> first <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> second <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> third <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span>Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;&gt;</span> any <span class="op">=</span> Task<span class="op">.</span><span class="fu">WhenAny</span><span class="op">(</span>first<span class="op">.</span><span class="fu">Task</span><span class="op">,</span> second<span class="op">.</span><span class="fu">Task</span><span class="op">,</span> third<span class="op">.</span><span class="fu">Task</span><span class="op">);</span></span>
+<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a>        second<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="dv">20</span><span class="op">);</span></span>
+<span id="cb11-27"><a href="#cb11-27" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> winner <span class="op">=</span> await any<span class="op">;</span></span>
+<span id="cb11-28"><a href="#cb11-28" aria-hidden="true" tabindex="-1"></a>        first<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="dv">10</span><span class="op">);</span></span>
+<span id="cb11-29"><a href="#cb11-29" aria-hidden="true" tabindex="-1"></a>        third<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="dv">30</span><span class="op">);</span></span>
+<span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span><span class="op">[]</span> all <span class="op">=</span> await Task<span class="op">.</span><span class="fu">WhenAll</span><span class="op">(</span>first<span class="op">.</span><span class="fu">Task</span><span class="op">,</span> second<span class="op">.</span><span class="fu">Task</span><span class="op">,</span> third<span class="op">.</span><span class="fu">Task</span><span class="op">);</span></span>
+<span id="cb11-31"><a href="#cb11-31" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">BatchReport</span><span class="op">(</span>await winner<span class="op">,</span> all<span class="op">);</span></span>
+<span id="cb11-32"><a href="#cb11-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-33"><a href="#cb11-33" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/BatchRunnerTests.cs</code>:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> BatchRunnerTests</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">WhenAllOrderedAsync_PorjadokVhoda_NeMenjaetsja</span><span class="op">()</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> slow <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> fast <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">[]&gt;</span> all <span class="op">=</span> BatchRunner<span class="op">.</span><span class="fu">WhenAllOrderedAsync</span><span class="op">(</span>slow<span class="op">.</span><span class="fu">Task</span><span class="op">,</span> fast<span class="op">.</span><span class="fu">Task</span><span class="op">);</span></span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>        fast<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="dv">2</span><span class="op">);</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>        slow<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="dv">1</span><span class="op">);</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">2</span> <span class="op">},</span> await all<span class="op">);</span></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">FirstCompletedAsync_VozvrashhaetZavershennujuPervoj</span><span class="op">()</span></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> slow <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> fast <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> winner <span class="op">=</span></span>
+<span id="cb12-25"><a href="#cb12-25" aria-hidden="true" tabindex="-1"></a>            BatchRunner<span class="op">.</span><span class="fu">FirstCompletedAsync</span><span class="op">(</span>slow<span class="op">.</span><span class="fu">Task</span><span class="op">,</span> fast<span class="op">.</span><span class="fu">Task</span><span class="op">);</span></span>
+<span id="cb12-26"><a href="#cb12-26" aria-hidden="true" tabindex="-1"></a>        fast<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="st">&quot;быстрый&quot;</span><span class="op">);</span></span>
+<span id="cb12-27"><a href="#cb12-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-28"><a href="#cb12-28" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;быстрый&quot;</span><span class="op">,</span> await winner<span class="op">);</span></span>
+<span id="cb12-29"><a href="#cb12-29" aria-hidden="true" tabindex="-1"></a>        slow<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="st">&quot;медленный&quot;</span><span class="op">);</span></span>
+<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb12-31"><a href="#cb12-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-32"><a href="#cb12-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb12-33"><a href="#cb12-33" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">RunControlledAsync_VyigryvaetVtoraja_VseVPorjadke</span><span class="op">()</span></span>
+<span id="cb12-34"><a href="#cb12-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb12-35"><a href="#cb12-35" aria-hidden="true" tabindex="-1"></a>        BatchReport report <span class="op">=</span> await BatchRunner<span class="op">.</span><span class="fu">RunControlledAsync</span><span class="op">();</span></span>
+<span id="cb12-36"><a href="#cb12-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-37"><a href="#cb12-37" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">20</span><span class="op">,</span> report<span class="op">.</span><span class="fu">Winner</span><span class="op">);</span></span>
+<span id="cb12-38"><a href="#cb12-38" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="dv">10</span><span class="op">,</span> <span class="dv">20</span><span class="op">,</span> <span class="dv">30</span> <span class="op">},</span> report<span class="op">.</span><span class="fu">All</span><span class="op">);</span></span>
+<span id="cb12-39"><a href="#cb12-39" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb12-40"><a href="#cb12-40" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3</code></pre>
+<p><strong>Проверка.</strong> Выполните <code>dotnet test --nologo --filter "FullyQualifiedName~BatchRunnerTests"</code>. В первом тесте <code>slow</code> завершается последним, но массив всё равно равен <code>[1, 2]</code>: порядок <code>WhenAll</code> задаёт порядок аргументов, а не порядок завершения. В третьем тесте <code>second</code> завершается раньше остальных, поэтому <code>WhenAny</code> возвращает именно её задачу с результатом 20.</p>
+<p><strong>Скриншот.</strong> Отдельного снимка нет: три проверки печатает сам <code>dotnet test</code>; итог всего решения показан в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Если компилятор пишет, что <code>Task&lt;int&gt;</code> нельзя преобразовать в <code>int</code>, вы забыли второй <code>await</code>: <code>WhenAny</code> возвращает <code>Task&lt;Task&lt;T&gt;&gt;</code>, то есть задачу, результатом которой служит другая задача. Если тест завис, значит, один из <code>TaskCompletionSource</code> так и не получил результат: незавершённая задача держит <code>WhenAll</code> и <code>WhenAny</code> вечно.</p>
+<h3 id="шаг-4.-отмените-операцию-через-cancellationtoken">Шаг 4. Отмените операцию через CancellationToken</h3>
+<p><strong>Зачем.</strong> Длительную операцию нужно уметь остановить: пользователь закрыл окно, истёк таймаут, сервер выключается. Отмена в .NET кооперативная: поток не убивают извне, а просят проверить флаг и выйти сам. Это оставляет данные в согласованном состоянии и освобождает блокировки.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice08/CancellableWork.cs</code>:</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> CancellableWork</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">CountAsync</span><span class="op">(</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> limit<span class="op">,</span> CancellationToken token<span class="op">,</span> Action<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;?</span> onStep <span class="op">=</span> <span class="kw">null</span><span class="op">)</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> done <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> limit<span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>            token<span class="op">.</span><span class="fu">ThrowIfCancellationRequested</span><span class="op">();</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>            await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>            done<span class="op">++;</span></span>
+<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a>            onStep<span class="op">?.</span><span class="fu">Invoke</span><span class="op">(</span>done<span class="op">);</span></span>
+<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb14-16"><a href="#cb14-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-17"><a href="#cb14-17" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> done<span class="op">;</span></span>
+<span id="cb14-18"><a href="#cb14-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb14-19"><a href="#cb14-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-20"><a href="#cb14-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">WaitForCancelAsync</span><span class="op">(</span>CancellationToken token<span class="op">)</span></span>
+<span id="cb14-21"><a href="#cb14-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb14-22"><a href="#cb14-22" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb14-23"><a href="#cb14-23" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb14-24"><a href="#cb14-24" aria-hidden="true" tabindex="-1"></a>            await Task<span class="op">.</span><span class="fu">Delay</span><span class="op">(</span>Timeout<span class="op">.</span><span class="fu">Infinite</span><span class="op">,</span> token<span class="op">);</span></span>
+<span id="cb14-25"><a href="#cb14-25" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb14-26"><a href="#cb14-26" aria-hidden="true" tabindex="-1"></a>        <span class="kw">catch</span> <span class="op">(</span>OperationCanceledException error<span class="op">)</span></span>
+<span id="cb14-27"><a href="#cb14-27" aria-hidden="true" tabindex="-1"></a>            <span class="fu">when</span> <span class="op">(</span>error<span class="op">.</span><span class="fu">CancellationToken</span> <span class="op">==</span> token<span class="op">)</span></span>
+<span id="cb14-28"><a href="#cb14-28" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb14-29"><a href="#cb14-29" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="op">-</span><span class="dv">1</span><span class="op">;</span></span>
+<span id="cb14-30"><a href="#cb14-30" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb14-31"><a href="#cb14-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-32"><a href="#cb14-32" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb14-33"><a href="#cb14-33" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb14-34"><a href="#cb14-34" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/CancellableWorkTests.cs</code>:</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> CancellableWorkTests</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CountAsync_BezOtmeny_VseShagi</span><span class="op">()</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>            <span class="dv">5</span><span class="op">,</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>            await CancellableWork<span class="op">.</span><span class="fu">CountAsync</span><span class="op">(</span><span class="dv">5</span><span class="op">,</span> CancellationToken<span class="op">.</span><span class="fu">None</span><span class="op">));</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CountAsync_OtmenaDoStarta_BrosaetIskluchenieSTokenom</span><span class="op">()</span></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> CancellationTokenSource cts <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a>        cts<span class="op">.</span><span class="fu">Cancel</span><span class="op">();</span></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a>        OperationCanceledException error <span class="op">=</span></span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a>            await Assert<span class="op">.</span><span class="fu">ThrowsAnyAsync</span><span class="op">&lt;</span>OperationCanceledException<span class="op">&gt;(</span></span>
+<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a>                <span class="op">()</span> <span class="op">=&gt;</span> CancellableWork<span class="op">.</span><span class="fu">CountAsync</span><span class="op">(</span><span class="dv">10</span><span class="op">,</span> cts<span class="op">.</span><span class="fu">Token</span><span class="op">));</span></span>
+<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-23"><a href="#cb15-23" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>cts<span class="op">.</span><span class="fu">Token</span><span class="op">,</span> error<span class="op">.</span><span class="fu">CancellationToken</span><span class="op">);</span></span>
+<span id="cb15-24"><a href="#cb15-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb15-25"><a href="#cb15-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-26"><a href="#cb15-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb15-27"><a href="#cb15-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CountAsync_OtmenaPosleTrehShagov_Ostanavlivaetsja</span><span class="op">()</span></span>
+<span id="cb15-28"><a href="#cb15-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-29"><a href="#cb15-29" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> CancellationTokenSource cts <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb15-30"><a href="#cb15-30" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> last <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb15-31"><a href="#cb15-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-32"><a href="#cb15-32" aria-hidden="true" tabindex="-1"></a>        await Assert<span class="op">.</span><span class="fu">ThrowsAnyAsync</span><span class="op">&lt;</span>OperationCanceledException<span class="op">&gt;(</span></span>
+<span id="cb15-33"><a href="#cb15-33" aria-hidden="true" tabindex="-1"></a>            <span class="op">()</span> <span class="op">=&gt;</span> CancellableWork<span class="op">.</span><span class="fu">CountAsync</span><span class="op">(</span></span>
+<span id="cb15-34"><a href="#cb15-34" aria-hidden="true" tabindex="-1"></a>                <span class="dv">100</span><span class="op">,</span></span>
+<span id="cb15-35"><a href="#cb15-35" aria-hidden="true" tabindex="-1"></a>                cts<span class="op">.</span><span class="fu">Token</span><span class="op">,</span></span>
+<span id="cb15-36"><a href="#cb15-36" aria-hidden="true" tabindex="-1"></a>                done <span class="op">=&gt;</span></span>
+<span id="cb15-37"><a href="#cb15-37" aria-hidden="true" tabindex="-1"></a>                <span class="op">{</span></span>
+<span id="cb15-38"><a href="#cb15-38" aria-hidden="true" tabindex="-1"></a>                    last <span class="op">=</span> done<span class="op">;</span></span>
+<span id="cb15-39"><a href="#cb15-39" aria-hidden="true" tabindex="-1"></a>                    <span class="kw">if</span> <span class="op">(</span>done <span class="op">==</span> <span class="dv">3</span><span class="op">)</span></span>
+<span id="cb15-40"><a href="#cb15-40" aria-hidden="true" tabindex="-1"></a>                    <span class="op">{</span></span>
+<span id="cb15-41"><a href="#cb15-41" aria-hidden="true" tabindex="-1"></a>                        cts<span class="op">.</span><span class="fu">Cancel</span><span class="op">();</span></span>
+<span id="cb15-42"><a href="#cb15-42" aria-hidden="true" tabindex="-1"></a>                    <span class="op">}</span></span>
+<span id="cb15-43"><a href="#cb15-43" aria-hidden="true" tabindex="-1"></a>                <span class="op">}));</span></span>
+<span id="cb15-44"><a href="#cb15-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-45"><a href="#cb15-45" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> last<span class="op">);</span></span>
+<span id="cb15-46"><a href="#cb15-46" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb15-47"><a href="#cb15-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-48"><a href="#cb15-48" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb15-49"><a href="#cb15-49" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">WaitForCancelAsync_Otmena_VozvrashhaetMinusOdin</span><span class="op">()</span></span>
+<span id="cb15-50"><a href="#cb15-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-51"><a href="#cb15-51" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> CancellationTokenSource cts <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb15-52"><a href="#cb15-52" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> wait <span class="op">=</span> CancellableWork<span class="op">.</span><span class="fu">WaitForCancelAsync</span><span class="op">(</span>cts<span class="op">.</span><span class="fu">Token</span><span class="op">);</span></span>
+<span id="cb15-53"><a href="#cb15-53" aria-hidden="true" tabindex="-1"></a>        cts<span class="op">.</span><span class="fu">Cancel</span><span class="op">();</span></span>
+<span id="cb15-54"><a href="#cb15-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-55"><a href="#cb15-55" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(-</span><span class="dv">1</span><span class="op">,</span> await wait<span class="op">);</span></span>
+<span id="cb15-56"><a href="#cb15-56" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb15-57"><a href="#cb15-57" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4</code></pre>
+<p><strong>Проверка.</strong> Выполните <code>dotnet test --nologo --filter "FullyQualifiedName~CancellableWorkTests"</code>. Третий тест показывает кооперативность: отмена запрошена из <code>onStep</code> после третьего шага, и цикл завершается на проверке токена перед четвёртым. <code>Task.Delay(Timeout.Infinite, token)</code> в <code>WaitForCancelAsync</code> не ждёт бесконечно: отмена прерывает ожидание сразу.</p>
+<p><strong>Скриншот.</strong> Для этого шага снимок не делался: четыре проверки видны в выводе <code>dotnet test</code>; сводный итог - в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Если тест с отменой до старта падает, проверьте, что <code>cts.Cancel()</code> вызван до передачи токена в метод. Если <code>catch</code> ловит чужое исключение, добавьте фильтр <code>when (error.CancellationToken == token)</code>: так таймаут от <code>Task.Delay</code> не перепутается с отменой пользователя. Если метод не реагирует на отмену, значит, <code>ThrowIfCancellationRequested</code> нет внутри цикла: одного флага недостаточно, его нужно проверять.</p>
+<h3 id="шаг-5.-разберите-исключения-в-async">Шаг 5. Разберите исключения в async</h3>
+<p><strong>Зачем.</strong> Ошибка внутри задачи не исчезает: она сохраняется в <code>Task</code> и возвращается тому, кто ждёт результата. Способ ожидания меняет форму исключения. <code>await</code> выбрасывает исходное исключение, а <code>Task.Wait</code> и <code>.Result</code> заворачивают его в <code>AggregateException</code>. Это различие важно при отладке: <code>catch (InvalidOperationException)</code> не поймает то, что пришло из <code>Wait</code>.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice08/FailureLab.cs</code>:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> FailureLab</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> <span class="fu">FailAsync</span><span class="op">()</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>        <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">InvalidOperationException</span><span class="op">(</span><span class="st">&quot;сбой загрузки&quot;</span><span class="op">);</span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> <span class="fu">CatchWithAwaitAsync</span><span class="op">()</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a>            await <span class="fu">FailAsync</span><span class="op">();</span></span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;не упало&quot;</span><span class="op">;</span></span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a>        <span class="kw">catch</span> <span class="op">(</span>InvalidOperationException error<span class="op">)</span></span>
+<span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> error<span class="op">.</span><span class="fu">Message</span><span class="op">;</span></span>
+<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb17-23"><a href="#cb17-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-24"><a href="#cb17-24" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">string</span> <span class="fu">CatchWithWait</span><span class="op">()</span></span>
+<span id="cb17-25"><a href="#cb17-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb17-26"><a href="#cb17-26" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> task <span class="op">=</span> <span class="fu">FailAsync</span><span class="op">();</span></span>
+<span id="cb17-27"><a href="#cb17-27" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb17-28"><a href="#cb17-28" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb17-29"><a href="#cb17-29" aria-hidden="true" tabindex="-1"></a>            task<span class="op">.</span><span class="fu">Wait</span><span class="op">();</span></span>
+<span id="cb17-30"><a href="#cb17-30" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;не упало&quot;</span><span class="op">;</span></span>
+<span id="cb17-31"><a href="#cb17-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb17-32"><a href="#cb17-32" aria-hidden="true" tabindex="-1"></a>        <span class="kw">catch</span> <span class="op">(</span>AggregateException error<span class="op">)</span></span>
+<span id="cb17-33"><a href="#cb17-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb17-34"><a href="#cb17-34" aria-hidden="true" tabindex="-1"></a>            Exception inner <span class="op">=</span> error<span class="op">.</span><span class="fu">InnerExceptions</span><span class="op">[</span><span class="dv">0</span><span class="op">];</span></span>
+<span id="cb17-35"><a href="#cb17-35" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> $<span class="st">&quot;{inner.GetType().Name}: {inner.Message}&quot;</span><span class="op">;</span></span>
+<span id="cb17-36"><a href="#cb17-36" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb17-37"><a href="#cb17-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb17-38"><a href="#cb17-38" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/FailureLabTests.cs</code>:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FailureLabTests</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">FailAsync_Await_BrosaetIskhodnoe</span><span class="op">()</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>        await Assert<span class="op">.</span><span class="fu">ThrowsAsync</span><span class="op">&lt;</span>InvalidOperationException<span class="op">&gt;(</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>            <span class="op">()</span> <span class="op">=&gt;</span> FailureLab<span class="op">.</span><span class="fu">FailAsync</span><span class="op">());</span></span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">CatchWithAwaitAsync_LovitIskhodnoe</span><span class="op">()</span></span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;сбой загрузки&quot;</span><span class="op">,</span> await FailureLab<span class="op">.</span><span class="fu">CatchWithAwaitAsync</span><span class="op">());</span></span>
+<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb18-19"><a href="#cb18-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">CatchWithWait_PoluchaetAggregateException</span><span class="op">()</span></span>
+<span id="cb18-20"><a href="#cb18-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-21"><a href="#cb18-21" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb18-22"><a href="#cb18-22" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;InvalidOperationException: сбой загрузки&quot;</span><span class="op">,</span></span>
+<span id="cb18-23"><a href="#cb18-23" aria-hidden="true" tabindex="-1"></a>            FailureLab<span class="op">.</span><span class="fu">CatchWithWait</span><span class="op">());</span></span>
+<span id="cb18-24"><a href="#cb18-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-25"><a href="#cb18-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3</code></pre>
+<p><strong>Проверка.</strong> Выполните <code>dotnet test --nologo --filter "FullyQualifiedName~FailureLabTests"</code>. Первый тест подтверждает тип: из <code>await</code> приходит именно <code>InvalidOperationException</code>. Третий тест подтверждает обёртку: <code>Wait</code> даёт <code>AggregateException</code>, внутри которой лежит исходное исключение с сохранённым сообщением.</p>
+<p><strong>Скриншот.</strong> Снимка нет: три проверки подтверждает <code>dotnet test</code>; общий прогон запечатлён в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Если <code>catch (InvalidOperationException)</code> не срабатывает рядом с <code>task.Wait()</code>, добавьте <code>catch (AggregateException)</code> и разберите <code>InnerExceptions</code>. Если задача упала, но исключение не наблюдается, вы ни разу не дождались её: необработанная ошибка задачи проявится позже и в другом месте.</p>
+<h3 id="шаг-6.-убедитесь-чем-опасен-async-void">Шаг 6. Убедитесь, чем опасен async void</h3>
+<p><strong>Зачем.</strong> <code>async void</code> выглядит как обычный асинхронный метод, но не возвращает задачу. Вызывающий не может ни дождаться его, ни поймать его исключение: ошибка уходит в контекст синхронизации или в пул потоков и там теряется, а в худшем случае завершает процесс. Допустимое применение <code>async void</code> - только обработчик события, где задача никому не нужна.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice08/FireAndForget.cs</code>:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> CapturingContext <span class="op">:</span> SynchronizationContext</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> Exception<span class="op">?</span> Error <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">private</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">Post</span><span class="op">(</span>SendOrPostCallback callback<span class="op">,</span> <span class="dt">object</span><span class="op">?</span> state<span class="op">)</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>            <span class="fu">callback</span><span class="op">(</span>state<span class="op">);</span></span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">catch</span> <span class="op">(</span>Exception error<span class="op">)</span></span>
+<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-15"><a href="#cb20-15" aria-hidden="true" tabindex="-1"></a>            Error <span class="op">=</span> error<span class="op">;</span></span>
+<span id="cb20-16"><a href="#cb20-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb20-17"><a href="#cb20-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-18"><a href="#cb20-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb20-19"><a href="#cb20-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-20"><a href="#cb20-20" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> FireAndForget</span>
+<span id="cb20-21"><a href="#cb20-21" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb20-22"><a href="#cb20-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">void</span> <span class="fu">StartBroken</span><span class="op">()</span></span>
+<span id="cb20-23"><a href="#cb20-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-24"><a href="#cb20-24" aria-hidden="true" tabindex="-1"></a>        <span class="fu">LogAsync</span><span class="op">();</span></span>
+<span id="cb20-25"><a href="#cb20-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-26"><a href="#cb20-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-27"><a href="#cb20-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async <span class="dt">void</span> <span class="fu">LogAsync</span><span class="op">()</span></span>
+<span id="cb20-28"><a href="#cb20-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-29"><a href="#cb20-29" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb20-30"><a href="#cb20-30" aria-hidden="true" tabindex="-1"></a>        <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">InvalidOperationException</span><span class="op">(</span><span class="st">&quot;ошибка в async void&quot;</span><span class="op">);</span></span>
+<span id="cb20-31"><a href="#cb20-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-32"><a href="#cb20-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-33"><a href="#cb20-33" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task <span class="fu">LogSafeAsync</span><span class="op">()</span></span>
+<span id="cb20-34"><a href="#cb20-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-35"><a href="#cb20-35" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb20-36"><a href="#cb20-36" aria-hidden="true" tabindex="-1"></a>        <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">InvalidOperationException</span><span class="op">(</span><span class="st">&quot;ошибка в async Task&quot;</span><span class="op">);</span></span>
+<span id="cb20-37"><a href="#cb20-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-38"><a href="#cb20-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-39"><a href="#cb20-39" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> <span class="fu">RunGuardedAsync</span><span class="op">()</span></span>
+<span id="cb20-40"><a href="#cb20-40" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-41"><a href="#cb20-41" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb20-42"><a href="#cb20-42" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-43"><a href="#cb20-43" aria-hidden="true" tabindex="-1"></a>            await <span class="fu">LogSafeAsync</span><span class="op">();</span></span>
+<span id="cb20-44"><a href="#cb20-44" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="st">&quot;не упало&quot;</span><span class="op">;</span></span>
+<span id="cb20-45"><a href="#cb20-45" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb20-46"><a href="#cb20-46" aria-hidden="true" tabindex="-1"></a>        <span class="kw">catch</span> <span class="op">(</span>InvalidOperationException error<span class="op">)</span></span>
+<span id="cb20-47"><a href="#cb20-47" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-48"><a href="#cb20-48" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> error<span class="op">.</span><span class="fu">Message</span><span class="op">;</span></span>
+<span id="cb20-49"><a href="#cb20-49" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb20-50"><a href="#cb20-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-51"><a href="#cb20-51" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/FireAndForgetTests.cs</code>:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FireAndForgetTests</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">StartBroken_AsyncVoid_IskluchenieNeVidnoVyzyvajushhemu</span><span class="op">()</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>        CapturingContext context <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>        SynchronizationContext<span class="op">?</span> old <span class="op">=</span> SynchronizationContext<span class="op">.</span><span class="fu">Current</span><span class="op">;</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a>        SynchronizationContext<span class="op">.</span><span class="fu">SetSynchronizationContext</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>            FireAndForget<span class="op">.</span><span class="fu">StartBroken</span><span class="op">();</span></span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>            InvalidOperationException error <span class="op">=</span></span>
+<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a>                Assert<span class="op">.</span><span class="fu">IsType</span><span class="op">&lt;</span>InvalidOperationException<span class="op">&gt;(</span>context<span class="op">.</span><span class="fu">Error</span><span class="op">);</span></span>
+<span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>            Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;ошибка в async void&quot;</span><span class="op">,</span> error<span class="op">.</span><span class="fu">Message</span><span class="op">);</span></span>
+<span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a>        <span class="kw">finally</span></span>
+<span id="cb21-20"><a href="#cb21-20" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb21-21"><a href="#cb21-21" aria-hidden="true" tabindex="-1"></a>            SynchronizationContext<span class="op">.</span><span class="fu">SetSynchronizationContext</span><span class="op">(</span>old<span class="op">);</span></span>
+<span id="cb21-22"><a href="#cb21-22" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb21-23"><a href="#cb21-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-24"><a href="#cb21-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-25"><a href="#cb21-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-26"><a href="#cb21-26" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">RunGuardedAsync_AsyncTask_LovitOshibku</span><span class="op">()</span></span>
+<span id="cb21-27"><a href="#cb21-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-28"><a href="#cb21-28" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb21-29"><a href="#cb21-29" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;ошибка в async Task&quot;</span><span class="op">,</span></span>
+<span id="cb21-30"><a href="#cb21-30" aria-hidden="true" tabindex="-1"></a>            await FireAndForget<span class="op">.</span><span class="fu">RunGuardedAsync</span><span class="op">());</span></span>
+<span id="cb21-31"><a href="#cb21-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-32"><a href="#cb21-32" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2</code></pre>
+<p><strong>Проверка.</strong> Выполните <code>dotnet test --nologo --filter "FullyQualifiedName~FireAndForgetTests"</code>. В первом тесте исключение из <code>async void</code> попало не в вызывающий код, а в <code>CapturingContext.Post</code>, откуда его достали через <code>context.Error</code>. Второй тест показывает правильный вариант: <code>async Task</code> возвращает задачу, и <code>await</code> в <code>RunGuardedAsync</code> ловит ошибку обычным <code>catch</code>.</p>
+<p><strong>Скриншот.</strong> Не снимался: две проверки видны в выводе <code>dotnet test</code>; итоговый прогон решения - в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Если тест падает с необработанным исключением, значит, пользовательский контекст не установлен или не перехватывает <code>Post</code>: без него исключение из <code>async void</code> уйдёт в пул потоков. Если <code>context.Error</code> равен <code>null</code>, вы, вероятно, вызвали <code>LogSafeAsync</code> и не дождались задачи, вместо <code>StartBroken</code>.</p>
+<h3 id="шаг-7.-воспроизведите-блокировку-на-.result-и-снимите-её-configureawait">Шаг 7. Воспроизведите блокировку на .Result и снимите её ConfigureAwait</h3>
+<p><strong>Зачем.</strong> <code>.Result</code> и <code>.Wait</code> блокируют поток до завершения задачи. Если продолжение задачи должно выполниться на том же потоке (так работает контекст синхронизации в UI), поток ждёт сам себя: это и есть взаимная блокировка. <code>ConfigureAwait(false)</code> сообщает, что продолжение не обязано возвращаться в исходный контекст, и блокировка исчезает. В консольной программе контекста нет, поэтому для демонстрации в тесте создан однопоточный <code>SingleThreadContext</code>.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice08/SingleThreadContext.cs</code>:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> SingleThreadContext <span class="op">:</span> SynchronizationContext</span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> Queue<span class="op">&lt;(</span>SendOrPostCallback Callback<span class="op">,</span> <span class="dt">object</span><span class="op">?</span> State<span class="op">)&gt;</span></span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>        queue <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">Post</span><span class="op">(</span>SendOrPostCallback callback<span class="op">,</span> <span class="dt">object</span><span class="op">?</span> state<span class="op">)</span></span>
+<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lock</span> <span class="op">(</span>queue<span class="op">)</span></span>
+<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb23-12"><a href="#cb23-12" aria-hidden="true" tabindex="-1"></a>            queue<span class="op">.</span><span class="fu">Enqueue</span><span class="op">((</span>callback<span class="op">,</span> state<span class="op">));</span></span>
+<span id="cb23-13"><a href="#cb23-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb23-14"><a href="#cb23-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb23-15"><a href="#cb23-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-16"><a href="#cb23-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunPending</span><span class="op">()</span></span>
+<span id="cb23-17"><a href="#cb23-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb23-18"><a href="#cb23-18" aria-hidden="true" tabindex="-1"></a>        <span class="kw">while</span> <span class="op">(</span><span class="kw">true</span><span class="op">)</span></span>
+<span id="cb23-19"><a href="#cb23-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb23-20"><a href="#cb23-20" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span>SendOrPostCallback Callback<span class="op">,</span> <span class="dt">object</span><span class="op">?</span> State<span class="op">)</span> item<span class="op">;</span></span>
+<span id="cb23-21"><a href="#cb23-21" aria-hidden="true" tabindex="-1"></a>            <span class="kw">lock</span> <span class="op">(</span>queue<span class="op">)</span></span>
+<span id="cb23-22"><a href="#cb23-22" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb23-23"><a href="#cb23-23" aria-hidden="true" tabindex="-1"></a>                <span class="kw">if</span> <span class="op">(</span>queue<span class="op">.</span><span class="fu">Count</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb23-24"><a href="#cb23-24" aria-hidden="true" tabindex="-1"></a>                <span class="op">{</span></span>
+<span id="cb23-25"><a href="#cb23-25" aria-hidden="true" tabindex="-1"></a>                    <span class="kw">return</span><span class="op">;</span></span>
+<span id="cb23-26"><a href="#cb23-26" aria-hidden="true" tabindex="-1"></a>                <span class="op">}</span></span>
+<span id="cb23-27"><a href="#cb23-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-28"><a href="#cb23-28" aria-hidden="true" tabindex="-1"></a>                item <span class="op">=</span> queue<span class="op">.</span><span class="fu">Dequeue</span><span class="op">();</span></span>
+<span id="cb23-29"><a href="#cb23-29" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb23-30"><a href="#cb23-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-31"><a href="#cb23-31" aria-hidden="true" tabindex="-1"></a>            item<span class="op">.</span><span class="fu">Callback</span><span class="op">(</span>item<span class="op">.</span><span class="fu">State</span><span class="op">);</span></span>
+<span id="cb23-32"><a href="#cb23-32" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb23-33"><a href="#cb23-33" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb23-34"><a href="#cb23-34" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice08/DeadlockLab.cs</code>:</p>
+<div class="sourceCode" id="cb24"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> record <span class="fu">DeadlockReport</span><span class="op">(</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> FinishedBeforePump<span class="op">,</span></span>
+<span id="cb24-5"><a href="#cb24-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> WorkerFinished<span class="op">,</span></span>
+<span id="cb24-6"><a href="#cb24-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Result<span class="op">);</span></span>
+<span id="cb24-7"><a href="#cb24-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-8"><a href="#cb24-8" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> DeadlockLab</span>
+<span id="cb24-9"><a href="#cb24-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb24-10"><a href="#cb24-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">MultiplyAsync</span><span class="op">(</span>Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> source<span class="op">)</span></span>
+<span id="cb24-11"><a href="#cb24-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb24-12"><a href="#cb24-12" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> value <span class="op">=</span> await source<span class="op">;</span></span>
+<span id="cb24-13"><a href="#cb24-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> value <span class="op">*</span> <span class="dv">10</span><span class="op">;</span></span>
+<span id="cb24-14"><a href="#cb24-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb24-15"><a href="#cb24-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-16"><a href="#cb24-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">MultiplyNoContextAsync</span><span class="op">(</span>Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> source<span class="op">)</span></span>
+<span id="cb24-17"><a href="#cb24-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb24-18"><a href="#cb24-18" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> value <span class="op">=</span> await source<span class="op">.</span><span class="fu">ConfigureAwait</span><span class="op">(</span><span class="kw">false</span><span class="op">);</span></span>
+<span id="cb24-19"><a href="#cb24-19" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> value <span class="op">*</span> <span class="dv">10</span><span class="op">;</span></span>
+<span id="cb24-20"><a href="#cb24-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb24-21"><a href="#cb24-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-22"><a href="#cb24-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> DeadlockReport <span class="fu">RunBlocked</span><span class="op">()</span></span>
+<span id="cb24-23"><a href="#cb24-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb24-24"><a href="#cb24-24" aria-hidden="true" tabindex="-1"></a>        SingleThreadContext context <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb24-25"><a href="#cb24-25" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> source <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb24-26"><a href="#cb24-26" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> ManualResetEventSlim ready <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="kw">false</span><span class="op">);</span></span>
+<span id="cb24-27"><a href="#cb24-27" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> ManualResetEventSlim gate <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="kw">false</span><span class="op">);</span></span>
+<span id="cb24-28"><a href="#cb24-28" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> result <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb24-29"><a href="#cb24-29" aria-hidden="true" tabindex="-1"></a>        Thread worker <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb24-30"><a href="#cb24-30" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb24-31"><a href="#cb24-31" aria-hidden="true" tabindex="-1"></a>            SynchronizationContext<span class="op">.</span><span class="fu">SetSynchronizationContext</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb24-32"><a href="#cb24-32" aria-hidden="true" tabindex="-1"></a>            Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> task <span class="op">=</span> <span class="fu">MultiplyAsync</span><span class="op">(</span>source<span class="op">.</span><span class="fu">Task</span><span class="op">);</span></span>
+<span id="cb24-33"><a href="#cb24-33" aria-hidden="true" tabindex="-1"></a>            ready<span class="op">.</span><span class="fu">Set</span><span class="op">();</span></span>
+<span id="cb24-34"><a href="#cb24-34" aria-hidden="true" tabindex="-1"></a>            gate<span class="op">.</span><span class="fu">Wait</span><span class="op">();</span></span>
+<span id="cb24-35"><a href="#cb24-35" aria-hidden="true" tabindex="-1"></a>            result <span class="op">=</span> task<span class="op">.</span><span class="fu">Result</span><span class="op">;</span></span>
+<span id="cb24-36"><a href="#cb24-36" aria-hidden="true" tabindex="-1"></a>        <span class="op">});</span></span>
+<span id="cb24-37"><a href="#cb24-37" aria-hidden="true" tabindex="-1"></a>        worker<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb24-38"><a href="#cb24-38" aria-hidden="true" tabindex="-1"></a>        ready<span class="op">.</span><span class="fu">Wait</span><span class="op">();</span></span>
+<span id="cb24-39"><a href="#cb24-39" aria-hidden="true" tabindex="-1"></a>        source<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="dv">4</span><span class="op">);</span></span>
+<span id="cb24-40"><a href="#cb24-40" aria-hidden="true" tabindex="-1"></a>        gate<span class="op">.</span><span class="fu">Set</span><span class="op">();</span></span>
+<span id="cb24-41"><a href="#cb24-41" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> finishedBeforePump <span class="op">=</span> worker<span class="op">.</span><span class="fu">Join</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">Zero</span><span class="op">);</span></span>
+<span id="cb24-42"><a href="#cb24-42" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">RunPending</span><span class="op">();</span></span>
+<span id="cb24-43"><a href="#cb24-43" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> finishedAfterPump <span class="op">=</span> worker<span class="op">.</span><span class="fu">Join</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">FromSeconds</span><span class="op">(</span><span class="dv">5</span><span class="op">));</span></span>
+<span id="cb24-44"><a href="#cb24-44" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">DeadlockReport</span><span class="op">(</span></span>
+<span id="cb24-45"><a href="#cb24-45" aria-hidden="true" tabindex="-1"></a>            finishedBeforePump<span class="op">,</span> finishedAfterPump<span class="op">,</span> result<span class="op">);</span></span>
+<span id="cb24-46"><a href="#cb24-46" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb24-47"><a href="#cb24-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-48"><a href="#cb24-48" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> DeadlockReport <span class="fu">RunNoContext</span><span class="op">()</span></span>
+<span id="cb24-49"><a href="#cb24-49" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb24-50"><a href="#cb24-50" aria-hidden="true" tabindex="-1"></a>        SingleThreadContext context <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb24-51"><a href="#cb24-51" aria-hidden="true" tabindex="-1"></a>        TaskCompletionSource<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> source <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb24-52"><a href="#cb24-52" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> ManualResetEventSlim ready <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="kw">false</span><span class="op">);</span></span>
+<span id="cb24-53"><a href="#cb24-53" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> result <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb24-54"><a href="#cb24-54" aria-hidden="true" tabindex="-1"></a>        Thread worker <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb24-55"><a href="#cb24-55" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb24-56"><a href="#cb24-56" aria-hidden="true" tabindex="-1"></a>            SynchronizationContext<span class="op">.</span><span class="fu">SetSynchronizationContext</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb24-57"><a href="#cb24-57" aria-hidden="true" tabindex="-1"></a>            Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> task <span class="op">=</span> <span class="fu">MultiplyNoContextAsync</span><span class="op">(</span>source<span class="op">.</span><span class="fu">Task</span><span class="op">);</span></span>
+<span id="cb24-58"><a href="#cb24-58" aria-hidden="true" tabindex="-1"></a>            ready<span class="op">.</span><span class="fu">Set</span><span class="op">();</span></span>
+<span id="cb24-59"><a href="#cb24-59" aria-hidden="true" tabindex="-1"></a>            result <span class="op">=</span> task<span class="op">.</span><span class="fu">Result</span><span class="op">;</span></span>
+<span id="cb24-60"><a href="#cb24-60" aria-hidden="true" tabindex="-1"></a>        <span class="op">});</span></span>
+<span id="cb24-61"><a href="#cb24-61" aria-hidden="true" tabindex="-1"></a>        worker<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb24-62"><a href="#cb24-62" aria-hidden="true" tabindex="-1"></a>        ready<span class="op">.</span><span class="fu">Wait</span><span class="op">();</span></span>
+<span id="cb24-63"><a href="#cb24-63" aria-hidden="true" tabindex="-1"></a>        source<span class="op">.</span><span class="fu">SetResult</span><span class="op">(</span><span class="dv">4</span><span class="op">);</span></span>
+<span id="cb24-64"><a href="#cb24-64" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> finishedWithoutPump <span class="op">=</span> worker<span class="op">.</span><span class="fu">Join</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">FromSeconds</span><span class="op">(</span><span class="dv">5</span><span class="op">));</span></span>
+<span id="cb24-65"><a href="#cb24-65" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">DeadlockReport</span><span class="op">(</span><span class="kw">false</span><span class="op">,</span> finishedWithoutPump<span class="op">,</span> result<span class="op">);</span></span>
+<span id="cb24-66"><a href="#cb24-66" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb24-67"><a href="#cb24-67" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/DeadlockLabTests.cs</code>:</p>
+<div class="sourceCode" id="cb25"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> DeadlockLabTests</span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunBlocked_DoProkachkiKonteksta_Stoit</span><span class="op">()</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>        DeadlockReport report <span class="op">=</span> DeadlockLab<span class="op">.</span><span class="fu">RunBlocked</span><span class="op">();</span></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>report<span class="op">.</span><span class="fu">FinishedBeforePump</span><span class="op">);</span></span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>report<span class="op">.</span><span class="fu">WorkerFinished</span><span class="op">);</span></span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">40</span><span class="op">,</span> report<span class="op">.</span><span class="fu">Result</span><span class="op">);</span></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb25-16"><a href="#cb25-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunNoContext_ConfigureAwaitFalse_NeStoit</span><span class="op">()</span></span>
+<span id="cb25-17"><a href="#cb25-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-18"><a href="#cb25-18" aria-hidden="true" tabindex="-1"></a>        DeadlockReport report <span class="op">=</span> DeadlockLab<span class="op">.</span><span class="fu">RunNoContext</span><span class="op">();</span></span>
+<span id="cb25-19"><a href="#cb25-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-20"><a href="#cb25-20" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>report<span class="op">.</span><span class="fu">WorkerFinished</span><span class="op">);</span></span>
+<span id="cb25-21"><a href="#cb25-21" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">40</span><span class="op">,</span> report<span class="op">.</span><span class="fu">Result</span><span class="op">);</span></span>
+<span id="cb25-22"><a href="#cb25-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-23"><a href="#cb25-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2</code></pre>
+<p><strong>Проверка.</strong> Выполните <code>dotnet test --nologo --filter "FullyQualifiedName~DeadlockLabTests"</code>. <code>RunBlocked</code> сначала возвращает <code>FinishedBeforePump = False</code>: поток worker стоит на <code>.Result</code>, а продолжение <code>MultiplyAsync</code> лежит в очереди контекста, которую никто не разбирает. После <code>RunPending()</code> продолжение выполняется, <code>Join</code> возвращает <code>true</code>, результат равен 40. <code>RunNoContext</code> обходится без прокачки: <code>ConfigureAwait(false)</code> отпустил продолжение в пул, и worker завершается сам.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/3-p8/step07-deadlock.png" alt="DeadlockLabTests: до прокачки контекста поток стоит, после - завершается" />
+<figcaption aria-hidden="true">DeadlockLabTests: до прокачки контекста поток стоит, после - завершается</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Если в <code>RunBlocked</code> поле <code>WorkerFinished</code> равно <code>false</code>, значит, <code>RunPending</code> не вызван или продолжение поставлено в другой контекст. Если тест висит бесконечно, замените <code>.Result</code> на ожидание с таймаутом в отладочной копии и проверьте, какой поток держит задачу. В реальном UI лечение то же: не блокировать поток контекста, а использовать <code>await</code>.</p>
+<h3 id="шаг-8.-сравните-thread-task-и-async-в-одном-отчёте">Шаг 8. Сравните Thread, Task и async в одном отчёте</h3>
+<p><strong>Зачем.</strong> Отдельные механизмы понятны, но выбор делают на сравнении. Итоговый отчёт собирает все инструменты вместе: <code>Thread</code> для собственного потока, <code>Task.Run</code> для работы в пуле, <code>async/await</code> для ожидания без блокировки, <code>WhenAll</code> для набора задач, <code>CancellationToken</code> для остановки и <code>await</code> для исключений.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice08/ToolCompare.cs</code>:</p>
+<div class="sourceCode" id="cb27"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">;</span></span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> record <span class="fu">ToolReport</span><span class="op">(</span></span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> ThreadValue<span class="op">,</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> TaskRunValue<span class="op">,</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> AsyncValue<span class="op">,</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> OrderedTotal<span class="op">,</span></span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> Canceled<span class="op">,</span></span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> FailureType<span class="op">);</span></span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> ToolCompare</span>
+<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> async Task<span class="op">&lt;</span>ToolReport<span class="op">&gt;</span> <span class="fu">RunAsync</span><span class="op">()</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> threadValue <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>        Thread thread <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span> threadValue <span class="op">=</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a>        thread<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb27-18"><a href="#cb27-18" aria-hidden="true" tabindex="-1"></a>        thread<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb27-19"><a href="#cb27-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-20"><a href="#cb27-20" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> taskRunValue <span class="op">=</span> await Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="dv">2</span><span class="op">);</span></span>
+<span id="cb27-21"><a href="#cb27-21" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> asyncValue <span class="op">=</span> await <span class="fu">AddAsync</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> <span class="dv">2</span><span class="op">);</span></span>
+<span id="cb27-22"><a href="#cb27-22" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span><span class="op">[]</span> ordered <span class="op">=</span> await Task<span class="op">.</span><span class="fu">WhenAll</span><span class="op">(</span></span>
+<span id="cb27-23"><a href="#cb27-23" aria-hidden="true" tabindex="-1"></a>            <span class="fu">FromValue</span><span class="op">(</span><span class="dv">3</span><span class="op">),</span> <span class="fu">FromValue</span><span class="op">(</span><span class="dv">1</span><span class="op">),</span> <span class="fu">FromValue</span><span class="op">(</span><span class="dv">2</span><span class="op">));</span></span>
+<span id="cb27-24"><a href="#cb27-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-25"><a href="#cb27-25" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> CancellationTokenSource cts <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb27-26"><a href="#cb27-26" aria-hidden="true" tabindex="-1"></a>        cts<span class="op">.</span><span class="fu">Cancel</span><span class="op">();</span></span>
+<span id="cb27-27"><a href="#cb27-27" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> canceled <span class="op">=</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb27-28"><a href="#cb27-28" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb27-29"><a href="#cb27-29" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb27-30"><a href="#cb27-30" aria-hidden="true" tabindex="-1"></a>            await CancellableWork<span class="op">.</span><span class="fu">CountAsync</span><span class="op">(</span><span class="dv">10</span><span class="op">,</span> cts<span class="op">.</span><span class="fu">Token</span><span class="op">);</span></span>
+<span id="cb27-31"><a href="#cb27-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb27-32"><a href="#cb27-32" aria-hidden="true" tabindex="-1"></a>        <span class="kw">catch</span> <span class="op">(</span>OperationCanceledException<span class="op">)</span></span>
+<span id="cb27-33"><a href="#cb27-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb27-34"><a href="#cb27-34" aria-hidden="true" tabindex="-1"></a>            canceled <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb27-35"><a href="#cb27-35" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb27-36"><a href="#cb27-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-37"><a href="#cb27-37" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> failureType<span class="op">;</span></span>
+<span id="cb27-38"><a href="#cb27-38" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb27-39"><a href="#cb27-39" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb27-40"><a href="#cb27-40" aria-hidden="true" tabindex="-1"></a>            await FailureLab<span class="op">.</span><span class="fu">FailAsync</span><span class="op">();</span></span>
+<span id="cb27-41"><a href="#cb27-41" aria-hidden="true" tabindex="-1"></a>            failureType <span class="op">=</span> <span class="st">&quot;нет&quot;</span><span class="op">;</span></span>
+<span id="cb27-42"><a href="#cb27-42" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb27-43"><a href="#cb27-43" aria-hidden="true" tabindex="-1"></a>        <span class="kw">catch</span> <span class="op">(</span>InvalidOperationException<span class="op">)</span></span>
+<span id="cb27-44"><a href="#cb27-44" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb27-45"><a href="#cb27-45" aria-hidden="true" tabindex="-1"></a>            failureType <span class="op">=</span> <span class="fu">nameof</span><span class="op">(</span>InvalidOperationException<span class="op">);</span></span>
+<span id="cb27-46"><a href="#cb27-46" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb27-47"><a href="#cb27-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-48"><a href="#cb27-48" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">ToolReport</span><span class="op">(</span></span>
+<span id="cb27-49"><a href="#cb27-49" aria-hidden="true" tabindex="-1"></a>            threadValue<span class="op">,</span></span>
+<span id="cb27-50"><a href="#cb27-50" aria-hidden="true" tabindex="-1"></a>            taskRunValue<span class="op">,</span></span>
+<span id="cb27-51"><a href="#cb27-51" aria-hidden="true" tabindex="-1"></a>            asyncValue<span class="op">,</span></span>
+<span id="cb27-52"><a href="#cb27-52" aria-hidden="true" tabindex="-1"></a>            ordered<span class="op">.</span><span class="fu">Sum</span><span class="op">(),</span></span>
+<span id="cb27-53"><a href="#cb27-53" aria-hidden="true" tabindex="-1"></a>            canceled<span class="op">,</span></span>
+<span id="cb27-54"><a href="#cb27-54" aria-hidden="true" tabindex="-1"></a>            failureType<span class="op">);</span></span>
+<span id="cb27-55"><a href="#cb27-55" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb27-56"><a href="#cb27-56" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-57"><a href="#cb27-57" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">AddAsync</span><span class="op">(</span><span class="dt">int</span> left<span class="op">,</span> <span class="dt">int</span> right<span class="op">)</span></span>
+<span id="cb27-58"><a href="#cb27-58" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb27-59"><a href="#cb27-59" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb27-60"><a href="#cb27-60" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> left <span class="op">+</span> right<span class="op">;</span></span>
+<span id="cb27-61"><a href="#cb27-61" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb27-62"><a href="#cb27-62" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-63"><a href="#cb27-63" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> async Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> <span class="fu">FromValue</span><span class="op">(</span><span class="dt">int</span> value<span class="op">)</span></span>
+<span id="cb27-64"><a href="#cb27-64" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb27-65"><a href="#cb27-65" aria-hidden="true" tabindex="-1"></a>        await Task<span class="op">.</span><span class="fu">Yield</span><span class="op">();</span></span>
+<span id="cb27-66"><a href="#cb27-66" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> value<span class="op">;</span></span>
+<span id="cb27-67"><a href="#cb27-67" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb27-68"><a href="#cb27-68" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice08/Program.cs</code>:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice08<span class="op">;</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== async и await ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> report <span class="op">=</span> await ReportBuilder<span class="op">.</span><span class="fu">BuildAsync</span><span class="op">([</span><span class="st">&quot; первая &quot;</span><span class="op">,</span> <span class="st">&quot;&quot;</span><span class="op">,</span> <span class="st">&quot;вторая&quot;</span><span class="op">]);</span></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;отчёт: {report}&quot;</span><span class="op">);</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== Task.Run и Thread ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a>PoolReport pool <span class="op">=</span> await PoolCompare<span class="op">.</span><span class="fu">RunAsync</span><span class="op">();</span></span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Task.Run в пуле: {pool.TaskRunInPool}&quot;</span><span class="op">);</span></span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;новый Thread в пуле: {pool.NewThreadInPool}&quot;</span><span class="op">);</span></span>
+<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== WhenAll и WhenAny ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-13"><a href="#cb28-13" aria-hidden="true" tabindex="-1"></a>BatchReport batch <span class="op">=</span> await BatchRunner<span class="op">.</span><span class="fu">RunControlledAsync</span><span class="op">();</span></span>
+<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;WhenAny вернул: {batch.Winner}&quot;</span><span class="op">);</span></span>
+<span id="cb28-15"><a href="#cb28-15" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;WhenAll собрал: {string.Join(&quot;</span><span class="op">,</span> <span class="st">&quot;, batch.All)}&quot;</span><span class="op">);</span></span>
+<span id="cb28-16"><a href="#cb28-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-17"><a href="#cb28-17" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== Отмена ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-18"><a href="#cb28-18" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> CancellationTokenSource cts <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb28-19"><a href="#cb28-19" aria-hidden="true" tabindex="-1"></a>cts<span class="op">.</span><span class="fu">Cancel</span><span class="op">();</span></span>
+<span id="cb28-20"><a href="#cb28-20" aria-hidden="true" tabindex="-1"></a><span class="kw">try</span></span>
+<span id="cb28-21"><a href="#cb28-21" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb28-22"><a href="#cb28-22" aria-hidden="true" tabindex="-1"></a>    await CancellableWork<span class="op">.</span><span class="fu">CountAsync</span><span class="op">(</span><span class="dv">1000</span><span class="op">,</span> cts<span class="op">.</span><span class="fu">Token</span><span class="op">);</span></span>
+<span id="cb28-23"><a href="#cb28-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb28-24"><a href="#cb28-24" aria-hidden="true" tabindex="-1"></a><span class="kw">catch</span> <span class="op">(</span>OperationCanceledException<span class="op">)</span></span>
+<span id="cb28-25"><a href="#cb28-25" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb28-26"><a href="#cb28-26" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;работа отменена&quot;</span><span class="op">);</span></span>
+<span id="cb28-27"><a href="#cb28-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb28-28"><a href="#cb28-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-29"><a href="#cb28-29" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== Исключения ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-30"><a href="#cb28-30" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;await: {await FailureLab.CatchWithAwaitAsync()}&quot;</span><span class="op">);</span></span>
+<span id="cb28-31"><a href="#cb28-31" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Wait: {FailureLab.CatchWithWait()}&quot;</span><span class="op">);</span></span>
+<span id="cb28-32"><a href="#cb28-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-33"><a href="#cb28-33" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== async void ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-34"><a href="#cb28-34" aria-hidden="true" tabindex="-1"></a>CapturingContext context <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb28-35"><a href="#cb28-35" aria-hidden="true" tabindex="-1"></a>SynchronizationContext<span class="op">.</span><span class="fu">SetSynchronizationContext</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb28-36"><a href="#cb28-36" aria-hidden="true" tabindex="-1"></a>FireAndForget<span class="op">.</span><span class="fu">StartBroken</span><span class="op">();</span></span>
+<span id="cb28-37"><a href="#cb28-37" aria-hidden="true" tabindex="-1"></a>SynchronizationContext<span class="op">.</span><span class="fu">SetSynchronizationContext</span><span class="op">(</span><span class="kw">null</span><span class="op">);</span></span>
+<span id="cb28-38"><a href="#cb28-38" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;async void потерял: {context.Error?.Message}&quot;</span><span class="op">);</span></span>
+<span id="cb28-39"><a href="#cb28-39" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-40"><a href="#cb28-40" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== .Result и ConfigureAwait ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-41"><a href="#cb28-41" aria-hidden="true" tabindex="-1"></a>DeadlockReport blocked <span class="op">=</span> DeadlockLab<span class="op">.</span><span class="fu">RunBlocked</span><span class="op">();</span></span>
+<span id="cb28-42"><a href="#cb28-42" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb28-43"><a href="#cb28-43" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;до прокачки контекста завершился: {blocked.FinishedBeforePump}&quot;</span><span class="op">);</span></span>
+<span id="cb28-44"><a href="#cb28-44" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb28-45"><a href="#cb28-45" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;после прокачки: {blocked.WorkerFinished}, итог {blocked.Result}&quot;</span><span class="op">);</span></span>
+<span id="cb28-46"><a href="#cb28-46" aria-hidden="true" tabindex="-1"></a>DeadlockReport noContext <span class="op">=</span> DeadlockLab<span class="op">.</span><span class="fu">RunNoContext</span><span class="op">();</span></span>
+<span id="cb28-47"><a href="#cb28-47" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb28-48"><a href="#cb28-48" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;ConfigureAwait(false): {noContext.WorkerFinished}, &quot;</span> <span class="op">+</span></span>
+<span id="cb28-49"><a href="#cb28-49" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;итог {noContext.Result}&quot;</span><span class="op">);</span></span>
+<span id="cb28-50"><a href="#cb28-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-51"><a href="#cb28-51" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;== Итог ==&quot;</span><span class="op">);</span></span>
+<span id="cb28-52"><a href="#cb28-52" aria-hidden="true" tabindex="-1"></a>ToolReport tools <span class="op">=</span> await ToolCompare<span class="op">.</span><span class="fu">RunAsync</span><span class="op">();</span></span>
+<span id="cb28-53"><a href="#cb28-53" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb28-54"><a href="#cb28-54" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Thread: {tools.ThreadValue}, Task.Run: {tools.TaskRunValue}, &quot;</span> <span class="op">+</span></span>
+<span id="cb28-55"><a href="#cb28-55" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;async: {tools.AsyncValue}&quot;</span><span class="op">);</span></span>
+<span id="cb28-56"><a href="#cb28-56" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb28-57"><a href="#cb28-57" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;WhenAll сумма: {tools.OrderedTotal}, отмена: {tools.Canceled}, &quot;</span> <span class="op">+</span></span>
+<span id="cb28-58"><a href="#cb28-58" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;сбой: {tools.FailureType}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice08.Tests/ToolCompareTests.cs</code>:</p>
+<div class="sourceCode" id="cb29"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice08<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ToolCompareTests</span>
+<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">RunAsync_ItogovajaSvodka_Sohoditsja</span><span class="op">()</span></span>
+<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a>        ToolReport report <span class="op">=</span> await ToolCompare<span class="op">.</span><span class="fu">RunAsync</span><span class="op">();</span></span>
+<span id="cb29-9"><a href="#cb29-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-10"><a href="#cb29-10" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> report<span class="op">.</span><span class="fu">ThreadValue</span><span class="op">);</span></span>
+<span id="cb29-11"><a href="#cb29-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">2</span><span class="op">,</span> report<span class="op">.</span><span class="fu">TaskRunValue</span><span class="op">);</span></span>
+<span id="cb29-12"><a href="#cb29-12" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> report<span class="op">.</span><span class="fu">AsyncValue</span><span class="op">);</span></span>
+<span id="cb29-13"><a href="#cb29-13" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">6</span><span class="op">,</span> report<span class="op">.</span><span class="fu">OrderedTotal</span><span class="op">);</span></span>
+<span id="cb29-14"><a href="#cb29-14" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>report<span class="op">.</span><span class="fu">Canceled</span><span class="op">);</span></span>
+<span id="cb29-15"><a href="#cb29-15" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;InvalidOperationException&quot;</span><span class="op">,</span> report<span class="op">.</span><span class="fu">FailureType</span><span class="op">);</span></span>
+<span id="cb29-16"><a href="#cb29-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb29-17"><a href="#cb29-17" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Полный прогон <code>dotnet test</code>:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    19, Skipped:     0, Total:    19</code></pre>
+<p>Прогон <code>dotnet run --project solutions/practice-08/src/Practice08</code>:</p>
+<pre class="text"><code>== async и await ==
+отчёт: первая; вторая
+== Task.Run и Thread ==
+Task.Run в пуле: True
+новый Thread в пуле: False
+== WhenAll и WhenAny ==
+WhenAny вернул: 20
+WhenAll собрал: 10, 20, 30
+== Отмена ==
+работа отменена
+== Исключения ==
+await: сбой загрузки
+Wait: InvalidOperationException: сбой загрузки
+== async void ==
+async void потерял: ошибка в async void
+== .Result и ConfigureAwait ==
+до прокачки контекста завершился: False
+после прокачки: True, итог 40
+ConfigureAwait(false): True, итог 40
+== Итог ==
+Thread: 1, Task.Run: 2, async: 3
+WhenAll сумма: 6, отмена: True, сбой: InvalidOperationException</code></pre>
+<p><strong>Проверка.</strong> Вернитесь из каталога решения в корень курса и выполните:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ../..</span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test solutions/practice-08/Practice08.slnx <span class="at">--nologo</span></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> solutions/practice-08/src/Practice08</span></code></pre></div>
+<p>Первая команда должна показать 19 пройденных тестов, вторая - отчёт выше. Итог <code>ToolCompareTests</code> подтверждает, что все инструменты дали ожидаемые числа: <code>Thread</code> вернул 1, <code>Task.Run</code> - 2, асинхронный метод - 3, <code>WhenAll</code> собрал сумму 6, отмена сработала, исключение из <code>await</code> пришло исходным типом.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/3-p8/step08-final.png" alt="Полный прогон решения: 19 тестов прошли" />
+<figcaption aria-hidden="true">Полный прогон решения: 19 тестов прошли</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Если <code>dotnet run</code> не собирается, проверьте, что <code>Program.cs</code> содержит top-level <code>await</code> и проект консольный. Если тестов меньше 19, значит, часть файлов не попала в тестовый проект: выполните <code>dotnet test</code> с обычной подробностью и посмотрите, какие классы найдены. Если <code>WhenAll сумма</code> отличается от 6, проверьте порядок аргументов <code>FromValue</code>: сумма не зависит от порядка, а сам массив <code>ordered</code> зависит.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Номер варианта совпадает с номером бригады. Контракт общий: меняются числа и предметная область, структура решения остаётся прежней. В каждом варианте:</p>
+<ul>
+<li>в <code>BatchRunner.RunControlledAsync</code> замените значения 10, 20, 30 на свои A, B и C;</li>
+<li>в тесте <code>CountAsync_OtmenaPosleTrehShagov_Ostanavlivaetsja</code> отменяйте работу после N шагов и ожидайте N;</li>
+<li>в <code>ReportBuilder.BuildAsync</code> замените разделитель <code>"; "</code> на указанный в варианте;</li>
+<li>в <code>ToolCompare.RunAsync</code> проверьте, что сумма упорядоченных значений равна A + B + C;</li>
+<li>после выбора варианта обновите константы в <code>src/</code> и ожидаемые значения в соответствующих тестах (<code>BatchRunnerTests</code>, <code>ReportBuilderTests</code>, <code>ToolCompareTests</code>, при необходимости другие), чтобы <code>dotnet test</code> оставался зелёным.</li>
+</ul>
+<p>Эталон проверен на базовых значениях из шагов практики. Данные варианта отличаются от них: например, в варианте 1 сумма <code>ToolCompare</code> равна 60, а эталон и его тест дают 6. После выбора варианта обновите и код, и тесты (см. пункт выше).</p>
+<table>
+<colgroup>
+<col style="width: 7%" />
+<col style="width: 19%" />
+<col style="width: 50%" />
+<col style="width: 23%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Данные</th>
+<th>Приёмочный критерий</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>A=10, B=20, C=30; N=3; разделитель <code>;</code></td>
+<td>WhenAny = 20; WhenAll = 10, 20, 30; отмена на 3; сумма 60</td>
+<td>Учебный эталон</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>A=5, B=15, C=25; N=5; разделитель <code>\|</code></td>
+<td>WhenAny = 15; WhenAll = 5, 15, 25; отмена на 5; сумма 45</td>
+<td>Банковские переводы</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>A=1, B=2, C=3; N=2; разделитель <code>,</code></td>
+<td>WhenAny = 2; WhenAll = 1, 2, 3; отмена на 2; сумма 6</td>
+<td>Очередь заявок</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>A=100, B=200, C=300; N=10; разделитель <code>;</code></td>
+<td>WhenAny = 200; WhenAll = 100, 200, 300; отмена на 10; сумма 600</td>
+<td>Склад товаров</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>A=7, B=8, C=9; N=4; разделитель <code>/</code></td>
+<td>WhenAny = 8; WhenAll = 7, 8, 9; отмена на 4; сумма 24</td>
+<td>Датчики температуры</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>A=12, B=24, C=36; N=6; разделитель <code>;</code></td>
+<td>WhenAny = 24; WhenAll = 12, 24, 36; отмена на 6; сумма 72</td>
+<td>Билетная касса</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>A=3, B=6, C=9; N=7; разделитель <code>\|</code></td>
+<td>WhenAny = 6; WhenAll = 3, 6, 9; отмена на 7; сумма 18</td>
+<td>Логи сервера</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>A=40, B=50, C=60; N=8; разделитель <code>,</code></td>
+<td>WhenAny = 50; WhenAll = 40, 50, 60; отмена на 8; сумма 150</td>
+<td>Платёжный шлюз</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>A=11, B=22, C=33; N=9; разделитель <code>;</code></td>
+<td>WhenAny = 22; WhenAll = 11, 22, 33; отмена на 9; сумма 66</td>
+<td>Опрос устройств</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>A=2, B=4, C=8; N=1; разделитель <code>/</code></td>
+<td>WhenAny = 4; WhenAll = 2, 4, 8; отмена на 1; сумма 14</td>
+<td>Конвейер отгрузки</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>A=15, B=25, C=35; N=12; разделитель <code>;</code></td>
+<td>WhenAny = 25; WhenAll = 15, 25, 35; отмена на 12; сумма 75</td>
+<td>Мониторинг сети</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>A=6, B=12, C=18; N=15; разделитель <code>\|</code></td>
+<td>WhenAny = 12; WhenAll = 6, 12, 18; отмена на 15; сумма 36</td>
+<td>Обработка платежей</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>A=9, B=18, C=27; N=20; разделитель <code>,</code></td>
+<td>WhenAny = 18; WhenAll = 9, 18, 27; отмена на 20; сумма 54</td>
+<td>Кластер серверов</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>A=50, B=100, C=150; N=25; разделитель <code>;</code></td>
+<td>WhenAny = 100; WhenAll = 50, 100, 150; отмена на 25; сумма 300</td>
+<td>Резервное копирование</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>A=4, B=5, C=6; N=30; разделитель <code>/</code></td>
+<td>WhenAny = 5; WhenAll = 4, 5, 6; отмена на 30; сумма 15</td>
+<td>Сбор метрик</td>
+</tr>
+</tbody>
+</table>
+<p>Для проверки варианта приложите скриншот прогона <code>dotnet test</code> с вашими числами и коротко объясните, почему <code>WhenAll</code> сохраняет порядок аргументов, а <code>WhenAny</code> возвращает не тот результат, который завершился первым по номеру, а тот, который завершился первым по времени.</p>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 58%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Решение создано, проекты src и tests связаны, <code>dotnet test</code> запускается</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Шаг 1: async-метод с <code>Task</code> и <code>await</code>, тесты <code>ReportBuilderTests</code> зелёные</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Шаг 2: <code>Task.Run</code> и <code>new Thread</code> сравнены, тесты <code>PoolCompareTests</code> зелёные</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Шаг 3: <code>WhenAll</code> и <code>WhenAny</code>, порядок результатов сохранён</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Шаг 4: <code>CancellationToken</code>, отмена до старта и после шагов</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<td>Шаг 5: <code>await</code> ловит исходное исключение, <code>Wait</code> даёт <code>AggregateException</code></td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Шаг 6: <code>async void</code> и <code>async Task</code> сравнены, потеря исключения наблюдена</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Шаг 7: <code>.Result</code> блокирует, <code>ConfigureAwait(false)</code> снимает зависимость</td>
+<td>15</td>
+</tr>
+<tr class="odd">
+<td>Шаг 8: итоговое сравнение, полный прогон 19 тестов, отчёт программы</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Вариант выполнен по своим данным, приёмочный критерий соблюдён</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<td><strong>Итого</strong></td>
+<td><strong>100</strong></td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Что возвращает асинхронный метод и что означает тип <code>Task&lt;T&gt;</code>?</li>
+<li>Создаёт ли <code>await</code> новый поток и что происходит с потоком на время ожидания?</li>
+<li>Чем <code>Task.Run</code> отличается от <code>new Thread</code> и когда нужен каждый?</li>
+<li>Чем <code>Task.WhenAll</code> отличается от <code>Task.WhenAny</code> и что возвращает каждый?</li>
+<li>Как работает отмена через <code>CancellationToken</code> и почему её называют кооперативной?</li>
+<li>Чем исключение из <code>await</code> отличается от исключения из <code>Task.Wait</code>?</li>
+<li>Почему <code>async void</code> опасен и почему <code>.Result</code> в асинхронном коде может привести к взаимной блокировке?</li>
+</ol>
+<h2 id="ответы-на-контрольные-вопросы">Ответы на контрольные вопросы</h2>
+<ol type="1">
+<li>Асинхронный метод возвращает <code>Task</code> или <code>Task&lt;T&gt;</code>: объект, который представляет незавершённую работу. <code>Task&lt;T&gt;</code> дополнительно хранит результат типа <code>T</code>; у <code>Task</code> результата нет. <code>await</code> ждёт задачу и возвращает её результат, а исключение из задачи выбрасывает заново.</li>
+<li>Нет. <code>async/await</code> не создаёт поток: при <code>await</code> метод возвращает управление вызывающему, а поток освобождается для другой работы. Продолжение выполнится на потоке, который предоставит контекст синхронизации или пул потоков.</li>
+<li><code>Task.Run</code> ставит работу в пул переиспользуемых потоков, а <code>new Thread</code> создаёт отдельный поток операционной системы со своим стеком. Пул дешевле для коротких операций, собственный поток нужен для долгой работы, особого приоритета или <code>IsBackground</code>-настройки.</li>
+<li><code>Task.WhenAll</code> ждёт завершения всех задач и возвращает массив результатов в порядке аргументов. <code>Task.WhenAny</code> ждёт первую завершившуюся задачу и возвращает её саму как <code>Task&lt;Task&lt;T&gt;&gt;</code>, поэтому результат достают вторым <code>await</code>.</li>
+<li><code>CancellationTokenSource</code> выставляет флаг, а <code>CancellationToken</code> передают в операцию. Операция сама проверяет <code>ThrowIfCancellationRequested</code> или передаёт токен в ожидание вроде <code>Task.Delay</code>. Отмена кооперативная, потому что поток не убивают извне: он завершается в безопасной точке, освобождая ресурсы.</li>
+<li><code>await</code> выбрасывает исходное исключение с сохранённым стеком, поэтому его ловит <code>catch (InvalidOperationException)</code>. <code>Task.Wait</code> и <code>.Result</code> заворачивают ошибку в <code>AggregateException</code>, и исходное исключение достают из <code>InnerExceptions</code>.</li>
+<li><code>async void</code> не возвращает задачу: вызывающий не может дождаться завершения или поймать исключение, и ошибка уходит в контекст или пул. <code>.Result</code> блокирует поток; если продолжение задачи должно выполниться на том же потоке контекста, поток ждёт сам себя. Лечение - <code>await</code> вместо блокировки и <code>ConfigureAwait(false)</code> там, где контекст не нужен.</li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Каталог <code>solutions/practice-08</code> с файлом <code>Practice08.slnx</code> и проектами <code>src/Practice08</code> и <code>tests/Practice08.Tests</code>.</li>
+<li><code>dotnet test solutions/practice-08/Practice08.slnx</code> из корня курса завершается успешно.</li>
+<li>Три скриншота в <code>course/chapter-03/assets/screenshots/3-p8/</code>.</li>
+<li>В README решения или отдельном файле указаны номер варианта и фактический прогон с вашими числами.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li><a href="lecture-04.html">Лекция «Основы многопоточности и асинхронности» (занятие 10)</a></li>
+<li><a href="../solutions/practice-08">Эталон решения <code>solutions/practice-08</code></a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/dotnet/csharp/asynchronous-programming/">Асинхронное программирование</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/dotnet/api/system.threading.tasks.task">Класс Task</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/dotnet/api/system.threading.tasks.task.whenall">Task.WhenAll</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/dotnet/api/system.threading.tasks.task.whenany">Task.WhenAny</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/dotnet/api/system.threading.tasks.task.configureawait">ConfigureAwait</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/dotnet/csharp/asynchronous-programming/async-scenarios">Сценарии асинхронного программирования</a></li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

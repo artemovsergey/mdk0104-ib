@@ -1,25 +1,16 @@
-{"at": "2026-12-07T20:57:27", "event": "agent", "target": "rp", "attempt": 1, "agent": "course-architect-agent", "code": 0, "duration_s": 1206.2}
-{"at": "2026-12-07T20:57:27", "event": "gate", "target": "rp", "command": "python3 scripts/preflight.py", "code": 0, "duration_s": 0.1}
-{"at": "2026-12-07T20:57:27", "event": "gates", "target": "rp", "attempt": 1, "ok": true}
-{"at": "2026-12-07T21:10:29", "event": "agent", "target": "rp", "attempt": 1, "agent": "methodist-agent", "code": 0, "duration_s": 781.8}
-{"at": "2026-12-07T21:10:29", "event": "result", "target": "rp", "attempt": 1, "ok": false, "reason": "rp-recheck-1.md: вердикт «нет»; возврат: rp"}
-{"at": "2026-12-07T21:16:46", "event": "agent", "target": "rp", "attempt": 2, "agent": "course-architect-agent", "code": 1, "duration_s": 376.9}
-{"at": "2026-12-07T21:19:54", "event": "agent", "target": "rp", "attempt": 3, "agent": "course-architect-agent", "code": 1, "duration_s": 187.7}
-{"at": "2026-12-07T21:38:00", "event": "agent", "target": "rp", "attempt": 1, "agent": "course-architect-agent", "code": 0, "duration_s": 1015.7}
-{"at": "2026-12-07T21:38:00", "event": "gate", "target": "rp", "command": "python3 scripts/preflight.py", "code": 0, "duration_s": 0.1}
-{"at": "2026-12-07T21:38:00", "event": "gates", "target": "rp", "attempt": 1, "ok": true}
-{"at": "2026-12-08T10:37:09", "event": "agent", "target": "ktp", "attempt": 1, "agent": "course-architect-agent", "code": 0, "duration_s": 540.1}
-{"at": "2026-12-08T10:37:10", "event": "gate", "target": "ktp", "command": "python3 scripts/check_ktp.py", "code": 0, "duration_s": 0.2}
-{"at": "2026-12-08T10:37:10", "event": "gates", "target": "ktp", "attempt": 1, "ok": true}
-{"at": "2026-12-08T10:50:23", "event": "agent", "target": "ktp", "attempt": 1, "agent": "methodist-agent", "code": 0, "duration_s": 793.7}
-{"at": "2026-12-08T10:50:24", "event": "result", "target": "ktp", "attempt": 1, "ok": true, "reason": "ktp-recheck-1.md: да"}
-{"at": "2026-12-08T10:53:19", "event": "agent", "target": "plan", "attempt": 1, "agent": "course-planner-agent", "code": 0, "duration_s": 156.9}
-{"at": "2026-12-08T10:53:19", "event": "gate", "target": "plan", "command": "python3 .agents/skills/build-course-plan/scripts/build_plan.py --check", "code": 0, "duration_s": 0.1}
-{"at": "2026-12-08T10:53:19", "event": "gate", "target": "plan", "command": "python3 scripts/pipeline.py check", "code": 0, "duration_s": 0.1}
-{"at": "2026-12-08T10:53:19", "event": "gates", "target": "plan", "attempt": 1, "ok": true}
-{"at": "2026-12-08T10:53:19", "event": "result", "target": "plan", "attempt": 1, "ok": true, "reason": ""}
-{"at": "2026-12-08T11:05:28", "event": "agent", "target": "1-l1", "attempt": 1, "agent": "lecturer-agent", "code": 1, "duration_s": 708.8}
-{"at": "2026-12-08T11:17:01", "event": "agent", "target": "1-l1", "attempt": 1, "agent": "lecturer-agent", "code": 0, "duration_s": 562.5}
-{"at": "2026-12-08T11:17:01", "event": "gate", "target": "1-l1", "command": "python3 scripts/check_materials.py .", "code": 1, "duration_s": 0.1}
-{"at": "2026-12-08T11:17:01", "event": "gates", "target": "1-l1", "attempt": 1, "ok": false}
-{"at": "2026-12-08T11:58:43", "event": "agent", "target": "1-p1", "attempt": 1, "agent": "practitioner-agent", "code": 124, "duration_s": 1800.1}
+{"at": "2026-12-11T17:49:29", "event": "agent", "target": "repo", "stage": 0, "attempt": 1, "agent": "course-architect-agent", "skill": "init-course-repository", "code": 0, "duration_s": 105.0}
+{"at": "2026-12-11T17:49:29", "event": "gate", "target": "repo", "stage": 0, "attempt": 1, "command": "python3 scripts/check_repo.py", "code": 0, "duration_s": 0.1}
+{"at": "2026-12-11T17:49:29", "event": "gates", "target": "repo", "stage": 0, "attempt": 1, "ok": true}
+{"at": "2026-12-11T17:49:29", "event": "result", "target": "repo", "stage": 0, "attempt": 1, "ok": true, "reason": "", "return_to": ""}
+{"at": "2026-12-11T18:05:54", "event": "agent", "target": "rp", "stage": 1, "attempt": 1, "agent": "course-architect-agent", "skill": "create-rp", "code": 0, "duration_s": 973.9}
+{"at": "2026-12-11T18:05:54", "event": "gate", "target": "rp", "stage": 1, "attempt": 1, "command": "python3 scripts/preflight.py", "code": 0, "duration_s": 0.2}
+{"at": "2026-12-11T18:05:54", "event": "gates", "target": "rp", "stage": 1, "attempt": 1, "ok": true}
+{"at": "2026-12-11T18:09:40", "event": "agent", "target": "rp", "stage": 1, "attempt": 1, "agent": "methodist-agent", "skill": "", "code": 0, "duration_s": 225.7}
+{"at": "2026-12-11T18:09:40", "event": "result", "target": "rp", "stage": 1, "attempt": 1, "ok": false, "reason": "review.md: вердикт «нет»; возврат: rp", "return_to": "rp"}
+{"at": "2026-12-11T18:23:15", "event": "gate", "target": "rp", "stage": 1, "attempt": null, "command": "python3 scripts/preflight.py", "code": 0, "duration_s": 0.1}
+{"at": "2026-12-11T18:24:12", "event": "agent", "target": "rp", "stage": 1, "attempt": 2, "agent": "course-architect-agent", "skill": "create-rp", "code": 0, "duration_s": 871.7}
+{"at": "2026-12-11T18:24:12", "event": "gate", "target": "rp", "stage": 1, "attempt": 2, "command": "python3 scripts/preflight.py", "code": 0, "duration_s": 0.2}
+{"at": "2026-12-11T18:24:12", "event": "gates", "target": "rp", "stage": 1, "attempt": 2, "ok": true}
+{"at": "2026-12-11T18:26:17", "event": "agent", "target": "rp", "stage": 1, "attempt": 2, "agent": "methodist-agent", "skill": "", "code": 0, "duration_s": 124.3}
+{"at": "2026-12-11T18:26:17", "event": "result", "target": "rp", "stage": 1, "attempt": 2, "ok": true, "reason": "recheck-1.md: да", "return_to": "none"}
+{"at": "2026-12-11T20:47:10", "event": "agent", "target": "1-l1", "stage": 4, "attempt": 1, "agent": "content-agent", "skill": "write-deep-lecture", "code": 1, "duration_s": 3.8}

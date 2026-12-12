@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Подходы Code First и Database First</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-15.-подходы-code-first-и-database-first">Практическая работа 15. Подходы Code First и Database First</h1>
+<p><strong>Тема:</strong> Entity Framework Core: модель из кода, миграции, CRUD и scaffold из готовой базы. <strong>Аудитория:</strong> ИБ-243, специальность 09.02.07 «Информационные системы и программирование». <strong>Время:</strong> 2 часа. <strong>Пререквизиты:</strong> лекция «Entity Framework Core. ORM для C#» (занятие 14, <code>lecture-05.md</code>). <strong>Вариант:</strong> номер варианта совпадает с номером бригады; таблица вариантов находится в разделе «Варианты заданий».</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Научиться вести схему базы данных в двух направлениях: от C#-модели к базе (Code First) и от готовой базы к C#-модели (Database First). Работа формирует ПК 1.2 (разработка программного модуля по техническому заданию) и ОК 02 (поиск и анализ информации: вы читаете сгенерированный код и сравниваете его с ручной моделью).</p>
+<p>В результате вы:</p>
+<ul>
+<li>создадите проект с EF Core и локальной базой SQLite;</li>
+<li>опишете модель <code>Author</code> и <code>Book</code> и контекст <code>LibraryContext</code>;</li>
+<li>создадите первую миграцию и примените её к файлу базы;</li>
+<li>выполните добавление, чтение, правку и удаление через <code>DbSet</code>;</li>
+<li>измените модель, добавите вторую миграцию и убедитесь, что данные сохранились;</li>
+<li>сгенерируете модель из готовой базы командой <code>dotnet ef dbcontext   scaffold</code>;</li>
+<li>сравните сгенерированный код с ручной моделью и объясните разницу;</li>
+<li>решите, какой подход выбрать для нового проекта и для проекта с уже работающей базой.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>Дерево решения в вашей копии курса:</p>
+<pre class="text"><code>practice09/
+├── Practice09.slnx
+├── src/Practice09/
+│   ├── Practice09.csproj
+│   ├── Program.cs
+│   ├── Data/
+│   │   ├── LibraryContext.cs
+│   │   └── LibraryContextFactory.cs
+│   ├── Migrations/
+│   ├── Models/
+│   │   ├── Author.cs
+│   │   └── Book.cs
+│   ├── Scaffolded/
+│   │   ├── Author.cs
+│   │   ├── Book.cs
+│   │   └── LegacyContext.cs
+│   └── Services/
+│       └── LibraryService.cs
+└── tests/Practice09.Tests/
+    ├── Practice09.Tests.csproj
+    ├── TestDatabase.cs
+    ├── LibraryServiceTests.cs
+    ├── MigrationTests.cs
+    ├── ModelTests.cs
+    └── ScaffoldTests.cs</code></pre>
+<p>Итоговое состояние: <code>dotnet test Practice09.slnx</code> показывает 12 пройденных тестов, в базе <code>library.db</code> лежат таблицы <code>Authors</code> и <code>Books</code> с историей миграций, а в папке <code>Scaffolded</code> работают классы, сгенерированные из чужой базы <code>legacy.db</code>.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p><strong>Code First</strong> — подход, в котором источник правды это C#-классы. Вы описываете модель и <code>DbContext</code>, EF Core строит по ним схему, а история изменений хранится в миграциях. <strong>Миграция</strong> (migration) — это сгенерированный класс с методами <code>Up</code> и <code>Down</code> и снимком модели: <code>Up</code> создаёт таблицы и столбцы, <code>Down</code> откатывает изменения. Служебная таблица <code>__EFMigrationsHistory</code> помнит, какие миграции уже применены, поэтому команда <code>dotnet ef database update</code> применяет только новые.</p>
+<p><strong>Database First</strong> — обратное направление: база уже существует, и классы генерируются из её схемы командой <code>dotnet ef dbcontext scaffold</code>. EF Core читает таблицы, ключи и внешние ключи и создаёт контекст и сущности. Сгенерированный код можно дополнить, но при повторном scaffold ручные правки в тех же файлах пропадут.</p>
+<p>Оба подхода используют один и тот же <code>DbContext</code>: разница только в том, что считать источником правды на старте. Подробный разбор модели, <code>DbSet</code>, отслеживания изменений и связей есть в лекции <a href="lecture-05.html">«Entity Framework Core. ORM для C#»</a>.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-создайте-решение-и-подключите-ef-core">Шаг 1. Создайте решение и подключите EF Core</h3>
+<p><strong>Зачем.</strong> Нужен рабочий каркас из двух проектов: консольного приложения с моделью и тестового проекта, который проверяет поведение базы. Пакет <code>Microsoft.EntityFrameworkCore.Sqlite</code> даёт провайдер базы, а <code>Microsoft.EntityFrameworkCore.Design</code> нужен команде <code>dotnet ef</code>, которая создаёт миграции и генерирует код из базы.</p>
+<p><strong>Выполните.</strong> В своей копии курса создайте отдельный каталог практики и выполните команды:</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> practice09</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> practice09</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice09 <span class="at">--format</span> slnx</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-o</span> src/Practice09</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-o</span> tests/Practice09.Tests</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln add src/Practice09/Practice09.csproj</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln add tests/Practice09.Tests/Practice09.Tests.csproj</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add src/Practice09 package Microsoft.EntityFrameworkCore.Sqlite <span class="dt">\</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--version</span> 10.0.0</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add src/Practice09 package Microsoft.EntityFrameworkCore.Design <span class="dt">\</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--version</span> 10.0.0</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> tool install <span class="at">--global</span> dotnet-ef</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice09.Tests reference src/Practice09</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice09.Tests/UnitTest1.cs</span></code></pre></div>
+<p>В PowerShell последняя команда выглядит так: <code>Remove-Item tests/Practice09.Tests/UnitTest1.cs</code>.</p>
+<p><strong>Ожидаемый вывод.</strong> Ключевые строки:</p>
+<pre class="text"><code>The template &quot;Solution File&quot; was created successfully.
+The template &quot;Console App&quot; was created successfully.
+The template &quot;xUnit Test Project&quot; was created successfully.
+Project `src/Practice09/Practice09.csproj` added to the solution.
+Project `tests/Practice09.Tests/Practice09.Tests.csproj` added to the solution.
+Reference `..\..\src\Practice09\Practice09.csproj` added to the project.
+You can invoke the tool using the following command: dotnet-ef
+Tool &#39;dotnet-ef&#39; (version 10.x) was successfully installed.</code></pre>
+<p>Строки <code>info : PackageReference ...</code> и <code>Restored ...</code> зависят от кэша NuGet и здесь опущены. Если <code>dotnet restore</code> пишет предупреждения <code>NU1902</code>/<code>NU1903</code> об уязвимостях транзитивных зависимостей EF Core 10.0.0 - это ожидаемо: версии закреплены намеренно для воспроизводимости.</p>
+<p><strong>Проверка.</strong> Убедитесь, что пакеты видит именно основной проект:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> list src/Practice09 package</span></code></pre></div>
+<pre class="text"><code>Project &#39;Practice09&#39; has the following package references
+   [net10.0]:
+   Top-level Package                           Requested   Resolved
+   &gt; Microsoft.EntityFrameworkCore.Design      10.0.0      10.0.0
+   &gt; Microsoft.EntityFrameworkCore.Sqlite      10.0.0      10.0.0</code></pre>
+<p><strong>Скриншот.</strong> Не снимался: результат этого шага это список пакетов, который вы видите в консоли; итоговый прогон тестов показан в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Ошибка <code>NU1301</code> или <code>Unable to load the service index</code> означает, что нет доступа к nuget.org: проверьте сеть и прокси. Если <code>dotnet ef</code> позже пишет, что не найден <code>Microsoft.EntityFrameworkCore. Design</code>, значит, пакет добавлен не в тот проект: команда должна выполняться для <code>src/Practice09</code>, а не для тестового. Если оболочка не находит команду <code>dotnet ef</code>, проверьте, что <code>dotnet tool install --global dotnet-ef</code> выполнен, а каталог инструментов (<code>$HOME/.dotnet/tools</code> на Linux, <code>%USERPROFILE%\.dotnet\tools</code> на Windows) есть в <code>PATH</code>.</p>
+<h3 id="шаг-2.-опишите-модель-и-контекст">Шаг 2. Опишите модель и контекст</h3>
+<p><strong>Зачем.</strong> Code First начинается с классов. Две сущности со связью «один ко многим» дадут две таблицы, внешний ключ и навигационные свойства. Контекст <code>LibraryContext</code> объявляет <code>DbSet</code> и уточняет модель через Fluent API: ограничение длины <code>Title</code> понадобится для индекса.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice09/Models/Author.cs</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Author</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Id <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Name <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="st">&quot;&quot;</span><span class="op">;</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> List<span class="op">&lt;</span>Book<span class="op">&gt;</span> Books <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice09/Models/Book.cs</code>:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> Book</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Id <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="st">&quot;&quot;</span><span class="op">;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Year <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> AuthorId <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> Author Author <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="kw">null</span><span class="op">!;</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>src/Practice09/Data/LibraryContext.cs</code>:</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> LibraryContext <span class="op">:</span> DbContext</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LibraryContext</span><span class="op">(</span>DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> options<span class="op">)</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>options<span class="op">)</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DbSet<span class="op">&lt;</span>Book<span class="op">&gt;</span> Books <span class="op">=&gt;</span> Set<span class="op">&lt;</span>Book<span class="op">&gt;();</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> DbSet<span class="op">&lt;</span>Author<span class="op">&gt;</span> Authors <span class="op">=&gt;</span> Set<span class="op">&lt;</span>Author<span class="op">&gt;();</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">OnModelCreating</span><span class="op">(</span>ModelBuilder model<span class="op">)</span></span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>        model<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;()</span></span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Property</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">)</span></span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">HasMaxLength</span><span class="op">(</span><span class="dv">200</span><span class="op">)</span></span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">IsRequired</span><span class="op">();</span></span>
+<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a>        model<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;()</span></span>
+<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">HasIndex</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice09/Program.cs</code> проверкой модели:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> options <span class="op">=</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> DbContextOptionsBuilder<span class="op">&lt;</span>LibraryContext<span class="op">&gt;()</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseSqlite</span><span class="op">(</span><span class="st">&quot;Data Source=library.db&quot;</span><span class="op">)</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">Options</span><span class="op">;</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LibraryContext context <span class="op">=</span> <span class="kw">new</span><span class="op">(</span>options<span class="op">);</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;сущностей в модели: {context.Model.GetEntityTypes().Count()}&quot;</span><span class="op">);</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span><span class="dt">var</span> entity <span class="kw">in</span> context<span class="op">.</span><span class="fu">Model</span><span class="op">.</span><span class="fu">GetEntityTypes</span><span class="op">())</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{entity.ClrType.Name} → {entity.GetTableName()}&quot;</span><span class="op">);</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> title <span class="op">=</span> context<span class="op">.</span><span class="fu">Model</span></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">FindEntityType</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>Book<span class="op">))!</span></span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">FindProperty</span><span class="op">(</span><span class="fu">nameof</span><span class="op">(</span>Book<span class="op">.</span><span class="fu">Title</span><span class="op">))!;</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Title: обязательное={!title.IsNullable}, &quot;</span> <span class="op">+</span></span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;максимум={title.GetMaxLength()}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>сущностей в модели: 2
+Author → Authors
+Book → Books
+Title: обязательное=True, максимум=200</code></pre>
+<p><strong>Проверка.</strong> Запустите <code>dotnet run --project src/Practice09</code>. Модель знает ровно две сущности, имена таблиц взяты из свойств <code>DbSet</code>, а <code>Title</code> получил ограничение 200 из <code>OnModelCreating</code>, а не из атрибутов.</p>
+<p><strong>Скриншот.</strong> Не снимался: четыре строки вывода полностью приведены выше; визуальный итог практики показан в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Ошибка <code>CS0246: не найден тип Book</code> означает, что проект не видит пространство имён <code>Practice09.Models</code>: проверьте <code>namespace</code> в файлах и то, что они лежат внутри <code>src/Practice09</code>. Если <code>GetMaxLength()</code> вернул <code>null</code>, вызов <code>HasMaxLength(200)</code> потерялся или находится в другом контексте.</p>
+<h3 id="шаг-3.-создайте-первую-миграцию-и-базу">Шаг 3. Создайте первую миграцию и базу</h3>
+<p><strong>Зачем.</strong> <code>dotnet ef</code> не запускает <code>Program.cs</code>: он создаёт контекст на этапе проектирования. Фабрика <code>IDesignTimeDbContextFactory</code> объясняет команде, к какой базе подключаться, а миграция фиксирует текущую модель как <code>CREATE TABLE</code>.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice09/Data/LibraryContextFactory.cs</code>:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">.</span><span class="fu">Design</span><span class="op">;</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> LibraryContextFactory</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">:</span> IDesignTimeDbContextFactory<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> LibraryContext <span class="fu">CreateDbContext</span><span class="op">(</span><span class="dt">string</span><span class="op">[]</span> args<span class="op">)</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>        DbContextOptionsBuilder<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> builder <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>        builder<span class="op">.</span><span class="fu">UseSqlite</span><span class="op">(</span><span class="st">&quot;Data Source=library.db&quot;</span><span class="op">);</span></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">LibraryContext</span><span class="op">(</span>builder<span class="op">.</span><span class="fu">Options</span><span class="op">);</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Перейдите в каталог проекта и создайте миграцию, затем примените её:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> src/Practice09</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef migrations add InitialCreate</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef database update</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> library.db <span class="st">&quot;.tables&quot;</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> library.db <span class="st">&quot;SELECT * FROM __EFMigrationsHistory;&quot;</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Фрагмент вывода <code>migrations add</code>:</p>
+<pre class="text"><code>Build started...
+Build succeeded.
+Done. To undo this action, use &#39;ef migrations remove&#39;</code></pre>
+<p>Фрагмент вывода <code>database update</code>:</p>
+<pre class="text"><code>Build started...
+Build succeeded.
+Applying migration &#39;20261212045942_InitialCreate&#39;.
+Done.</code></pre>
+<pre class="text"><code>Authors                __EFMigrationsHistory
+Books                  __EFMigrationsLock</code></pre>
+<pre class="text"><code>20261212045942_InitialCreate|10.0.0</code></pre>
+<p>Метка времени в имени миграции зависит от момента запуска: у вас она будет другой. Строка <code>Acquiring an exclusive lock ...</code> перед применением тоже может появляться: EF Core берёт блокировку, чтобы две миграции не применились одновременно.</p>
+<p><strong>Проверка.</strong> <code>sqlite3 library.db ".schema Books"</code> показывает столбцы <code>Id</code>, <code>Title</code>, <code>Year</code>, <code>AuthorId</code>, внешний ключ и индекс по <code>Title</code>. Таблица <code>__EFMigrationsHistory</code> содержит одну строку: миграция применена.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/4-p9/step03-migrations.png" alt="Таблицы library.db и история применённых миграций" />
+<figcaption aria-hidden="true">Таблицы library.db и история применённых миграций</figcaption>
+</figure>
+<p>На снимке видно: в базе есть <code>Authors</code>, <code>Books</code> и <code>__EFMigrationsHistory</code>, а в истории лежит одна запись <code>InitialCreate</code>.</p>
+<p><strong>Если пошло не так.</strong> Сообщение <code>Unable to create a 'DbContext' of type 'LibraryContext'</code> означает, что фабрики нет или она возвращает контекст без настроенного провайдера. Ошибка <code>no such table: Books</code> при запросе значит, что <code>database update</code> не выполнился: миграция создана, но к базе не применена.</p>
+<h3 id="шаг-4.-выполните-crud-через-dbset">Шаг 4. Выполните CRUD через DbSet</h3>
+<p><strong>Зачем.</strong> <code>DbSet</code> и <code>SaveChanges</code> дают четыре операции без единой строки SQL: добавление, чтение, правку и удаление. Сервис <code>LibraryService</code> прячет работу с контекстом за понятными методами, а тесты проверяют каждую операцию на отдельной базе в памяти.</p>
+<p><strong>Выполните.</strong> Вернитесь в корень решения и создайте <code>src/Practice09/Services/LibraryService.cs</code>:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ../..</span></code></pre></div>
+<div class="sourceCode" id="cb18"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Services</span><span class="op">;</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> LibraryService</span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> LibraryContext context<span class="op">;</span></span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LibraryService</span><span class="op">(</span>LibraryContext context<span class="op">)</span></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span><span class="op">.</span><span class="fu">context</span> <span class="op">=</span> context<span class="op">;</span></span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> Author <span class="fu">AddAuthor</span><span class="op">(</span><span class="dt">string</span> name<span class="op">)</span></span>
+<span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a>        Author author <span class="op">=</span> <span class="kw">new</span><span class="op">()</span> <span class="op">{</span> Name <span class="op">=</span> name <span class="op">};</span></span>
+<span id="cb18-19"><a href="#cb18-19" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">Authors</span><span class="op">.</span><span class="fu">Add</span><span class="op">(</span>author<span class="op">);</span></span>
+<span id="cb18-20"><a href="#cb18-20" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb18-21"><a href="#cb18-21" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> author<span class="op">;</span></span>
+<span id="cb18-22"><a href="#cb18-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-23"><a href="#cb18-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-24"><a href="#cb18-24" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> Book <span class="fu">AddBook</span><span class="op">(</span><span class="dt">int</span> authorId<span class="op">,</span> <span class="dt">string</span> title<span class="op">,</span> <span class="dt">int</span> year<span class="op">)</span></span>
+<span id="cb18-25"><a href="#cb18-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-26"><a href="#cb18-26" aria-hidden="true" tabindex="-1"></a>        Book book <span class="op">=</span> <span class="kw">new</span><span class="op">()</span></span>
+<span id="cb18-27"><a href="#cb18-27" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb18-28"><a href="#cb18-28" aria-hidden="true" tabindex="-1"></a>            AuthorId <span class="op">=</span> authorId<span class="op">,</span></span>
+<span id="cb18-29"><a href="#cb18-29" aria-hidden="true" tabindex="-1"></a>            Title <span class="op">=</span> title<span class="op">,</span></span>
+<span id="cb18-30"><a href="#cb18-30" aria-hidden="true" tabindex="-1"></a>            Year <span class="op">=</span> year<span class="op">,</span></span>
+<span id="cb18-31"><a href="#cb18-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">};</span></span>
+<span id="cb18-32"><a href="#cb18-32" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Add</span><span class="op">(</span>book<span class="op">);</span></span>
+<span id="cb18-33"><a href="#cb18-33" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb18-34"><a href="#cb18-34" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> book<span class="op">;</span></span>
+<span id="cb18-35"><a href="#cb18-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-36"><a href="#cb18-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-37"><a href="#cb18-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> List<span class="op">&lt;</span>Book<span class="op">&gt;</span> <span class="fu">GetBooksByAuthor</span><span class="op">(</span><span class="dt">int</span> authorId<span class="op">)</span></span>
+<span id="cb18-38"><a href="#cb18-38" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-39"><a href="#cb18-39" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> context<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb18-40"><a href="#cb18-40" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">AuthorId</span> <span class="op">==</span> authorId<span class="op">)</span></span>
+<span id="cb18-41"><a href="#cb18-41" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">)</span></span>
+<span id="cb18-42"><a href="#cb18-42" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToList</span><span class="op">();</span></span>
+<span id="cb18-43"><a href="#cb18-43" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-44"><a href="#cb18-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-45"><a href="#cb18-45" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span> <span class="fu">UpdateBookTitle</span><span class="op">(</span><span class="dt">int</span> bookId<span class="op">,</span> <span class="dt">string</span> title<span class="op">)</span></span>
+<span id="cb18-46"><a href="#cb18-46" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-47"><a href="#cb18-47" aria-hidden="true" tabindex="-1"></a>        Book<span class="op">?</span> book <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Find</span><span class="op">(</span>bookId<span class="op">);</span></span>
+<span id="cb18-48"><a href="#cb18-48" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>book <span class="kw">is</span> <span class="kw">null</span><span class="op">)</span></span>
+<span id="cb18-49"><a href="#cb18-49" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb18-50"><a href="#cb18-50" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb18-51"><a href="#cb18-51" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb18-52"><a href="#cb18-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-53"><a href="#cb18-53" aria-hidden="true" tabindex="-1"></a>        book<span class="op">.</span><span class="fu">Title</span> <span class="op">=</span> title<span class="op">;</span></span>
+<span id="cb18-54"><a href="#cb18-54" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb18-55"><a href="#cb18-55" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb18-56"><a href="#cb18-56" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-57"><a href="#cb18-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-58"><a href="#cb18-58" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span> <span class="fu">DeleteBook</span><span class="op">(</span><span class="dt">int</span> bookId<span class="op">)</span></span>
+<span id="cb18-59"><a href="#cb18-59" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-60"><a href="#cb18-60" aria-hidden="true" tabindex="-1"></a>        Book<span class="op">?</span> book <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Find</span><span class="op">(</span>bookId<span class="op">);</span></span>
+<span id="cb18-61"><a href="#cb18-61" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>book <span class="kw">is</span> <span class="kw">null</span><span class="op">)</span></span>
+<span id="cb18-62"><a href="#cb18-62" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb18-63"><a href="#cb18-63" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb18-64"><a href="#cb18-64" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb18-65"><a href="#cb18-65" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-66"><a href="#cb18-66" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Remove</span><span class="op">(</span>book<span class="op">);</span></span>
+<span id="cb18-67"><a href="#cb18-67" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb18-68"><a href="#cb18-68" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb18-69"><a href="#cb18-69" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-70"><a href="#cb18-70" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-71"><a href="#cb18-71" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> <span class="fu">GetCatalog</span><span class="op">()</span></span>
+<span id="cb18-72"><a href="#cb18-72" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-73"><a href="#cb18-73" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> context<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb18-74"><a href="#cb18-74" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Include</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Author</span><span class="op">)</span></span>
+<span id="cb18-75"><a href="#cb18-75" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span><span class="op">)</span></span>
+<span id="cb18-76"><a href="#cb18-76" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Select</span><span class="op">(</span>book <span class="op">=&gt;</span> $<span class="st">&quot;{book.Year}: {book.Title} — {book.Author.Name}&quot;</span><span class="op">)</span></span>
+<span id="cb18-77"><a href="#cb18-77" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToList</span><span class="op">();</span></span>
+<span id="cb18-78"><a href="#cb18-78" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-79"><a href="#cb18-79" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>Program.cs</code> демонстрацией: она каждый раз начинает с чистой базы <code>crud.db</code>.</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Services</span><span class="op">;</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a><span class="dt">const</span> <span class="dt">string</span> path <span class="op">=</span> <span class="st">&quot;crud.db&quot;</span><span class="op">;</span></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a><span class="kw">if</span> <span class="op">(</span>File<span class="op">.</span><span class="fu">Exists</span><span class="op">(</span>path<span class="op">))</span></span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a>    File<span class="op">.</span><span class="fu">Delete</span><span class="op">(</span>path<span class="op">);</span></span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a>DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> options <span class="op">=</span></span>
+<span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> DbContextOptionsBuilder<span class="op">&lt;</span>LibraryContext<span class="op">&gt;()</span></span>
+<span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseSqlite</span><span class="op">(</span>$<span class="st">&quot;Data Source={path}&quot;</span><span class="op">)</span></span>
+<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">Options</span><span class="op">;</span></span>
+<span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LibraryContext context <span class="op">=</span> <span class="kw">new</span><span class="op">(</span>options<span class="op">);</span></span>
+<span id="cb19-17"><a href="#cb19-17" aria-hidden="true" tabindex="-1"></a>context<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">Migrate</span><span class="op">();</span></span>
+<span id="cb19-18"><a href="#cb19-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a>LibraryService service <span class="op">=</span> <span class="kw">new</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a>Author author <span class="op">=</span> service<span class="op">.</span><span class="fu">AddAuthor</span><span class="op">(</span><span class="st">&quot;Толстой&quot;</span><span class="op">);</span></span>
+<span id="cb19-21"><a href="#cb19-21" aria-hidden="true" tabindex="-1"></a>service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>author<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Война и мир&quot;</span><span class="op">,</span> <span class="dv">1869</span><span class="op">);</span></span>
+<span id="cb19-22"><a href="#cb19-22" aria-hidden="true" tabindex="-1"></a>service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>author<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Анна Каренина&quot;</span><span class="op">,</span> <span class="dv">1878</span><span class="op">);</span></span>
+<span id="cb19-23"><a href="#cb19-23" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;после добавления:&quot;</span><span class="op">);</span></span>
+<span id="cb19-24"><a href="#cb19-24" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span><span class="dt">string</span> line <span class="kw">in</span> service<span class="op">.</span><span class="fu">GetCatalog</span><span class="op">())</span></span>
+<span id="cb19-25"><a href="#cb19-25" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb19-26"><a href="#cb19-26" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;  {line}&quot;</span><span class="op">);</span></span>
+<span id="cb19-27"><a href="#cb19-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb19-28"><a href="#cb19-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-29"><a href="#cb19-29" aria-hidden="true" tabindex="-1"></a>Book book <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">).</span><span class="fu">First</span><span class="op">();</span></span>
+<span id="cb19-30"><a href="#cb19-30" aria-hidden="true" tabindex="-1"></a>service<span class="op">.</span><span class="fu">UpdateBookTitle</span><span class="op">(</span>book<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Война и мир (изд. 2)&quot;</span><span class="op">);</span></span>
+<span id="cb19-31"><a href="#cb19-31" aria-hidden="true" tabindex="-1"></a>Book last <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span><span class="op">).</span><span class="fu">Last</span><span class="op">();</span></span>
+<span id="cb19-32"><a href="#cb19-32" aria-hidden="true" tabindex="-1"></a>service<span class="op">.</span><span class="fu">DeleteBook</span><span class="op">(</span>last<span class="op">.</span><span class="fu">Id</span><span class="op">);</span></span>
+<span id="cb19-33"><a href="#cb19-33" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;после правки и удаления:&quot;</span><span class="op">);</span></span>
+<span id="cb19-34"><a href="#cb19-34" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span><span class="dt">string</span> line <span class="kw">in</span> service<span class="op">.</span><span class="fu">GetCatalog</span><span class="op">())</span></span>
+<span id="cb19-35"><a href="#cb19-35" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb19-36"><a href="#cb19-36" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;  {line}&quot;</span><span class="op">);</span></span>
+<span id="cb19-37"><a href="#cb19-37" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice09.Tests/TestDatabase.cs</code>:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">Data</span><span class="op">.</span><span class="fu">Sqlite</span><span class="op">;</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a><span class="co">/// </span><span class="kw">&lt;summary&gt;</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a><span class="co">/// Одна база SQLite в памяти на тест: соединение открыто, пока жив объект,</span></span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a><span class="co">/// поэтому схема и данные не исчезают между командами.</span></span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a><span class="co">/// </span><span class="kw">&lt;/summary&gt;</span></span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> TestDatabase <span class="op">:</span> IDisposable</span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> SqliteConnection Connection <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-15"><a href="#cb20-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">TestDatabase</span><span class="op">()</span></span>
+<span id="cb20-16"><a href="#cb20-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-17"><a href="#cb20-17" aria-hidden="true" tabindex="-1"></a>        Connection <span class="op">=</span> <span class="kw">new</span> <span class="fu">SqliteConnection</span><span class="op">(</span><span class="st">&quot;Data Source=:memory:&quot;</span><span class="op">);</span></span>
+<span id="cb20-18"><a href="#cb20-18" aria-hidden="true" tabindex="-1"></a>        Connection<span class="op">.</span><span class="fu">Open</span><span class="op">();</span></span>
+<span id="cb20-19"><a href="#cb20-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-20"><a href="#cb20-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-21"><a href="#cb20-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> LibraryContext <span class="fu">CreateContext</span><span class="op">()</span></span>
+<span id="cb20-22"><a href="#cb20-22" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-23"><a href="#cb20-23" aria-hidden="true" tabindex="-1"></a>        DbContextOptions<span class="op">&lt;</span>LibraryContext<span class="op">&gt;</span> options <span class="op">=</span></span>
+<span id="cb20-24"><a href="#cb20-24" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> DbContextOptionsBuilder<span class="op">&lt;</span>LibraryContext<span class="op">&gt;()</span></span>
+<span id="cb20-25"><a href="#cb20-25" aria-hidden="true" tabindex="-1"></a>                <span class="op">.</span><span class="fu">UseSqlite</span><span class="op">(</span>Connection<span class="op">)</span></span>
+<span id="cb20-26"><a href="#cb20-26" aria-hidden="true" tabindex="-1"></a>                <span class="op">.</span><span class="fu">Options</span><span class="op">;</span></span>
+<span id="cb20-27"><a href="#cb20-27" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">LibraryContext</span><span class="op">(</span>options<span class="op">);</span></span>
+<span id="cb20-28"><a href="#cb20-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-29"><a href="#cb20-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-30"><a href="#cb20-30" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Execute</span><span class="op">(</span><span class="dt">string</span> sql<span class="op">)</span></span>
+<span id="cb20-31"><a href="#cb20-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-32"><a href="#cb20-32" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> SqliteCommand command <span class="op">=</span> Connection<span class="op">.</span><span class="fu">CreateCommand</span><span class="op">();</span></span>
+<span id="cb20-33"><a href="#cb20-33" aria-hidden="true" tabindex="-1"></a>        command<span class="op">.</span><span class="fu">CommandText</span> <span class="op">=</span> sql<span class="op">;</span></span>
+<span id="cb20-34"><a href="#cb20-34" aria-hidden="true" tabindex="-1"></a>        command<span class="op">.</span><span class="fu">ExecuteNonQuery</span><span class="op">();</span></span>
+<span id="cb20-35"><a href="#cb20-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-36"><a href="#cb20-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-37"><a href="#cb20-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> <span class="fu">ColumnNames</span><span class="op">(</span><span class="dt">string</span> table<span class="op">)</span></span>
+<span id="cb20-38"><a href="#cb20-38" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-39"><a href="#cb20-39" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> SqliteCommand command <span class="op">=</span> Connection<span class="op">.</span><span class="fu">CreateCommand</span><span class="op">();</span></span>
+<span id="cb20-40"><a href="#cb20-40" aria-hidden="true" tabindex="-1"></a>        command<span class="op">.</span><span class="fu">CommandText</span> <span class="op">=</span> $<span class="st">&quot;PRAGMA table_info(</span><span class="sc">\&quot;</span><span class="st">{table}</span><span class="sc">\&quot;</span><span class="st">);&quot;</span><span class="op">;</span></span>
+<span id="cb20-41"><a href="#cb20-41" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> SqliteDataReader reader <span class="op">=</span> command<span class="op">.</span><span class="fu">ExecuteReader</span><span class="op">();</span></span>
+<span id="cb20-42"><a href="#cb20-42" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> names <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb20-43"><a href="#cb20-43" aria-hidden="true" tabindex="-1"></a>        <span class="kw">while</span> <span class="op">(</span>reader<span class="op">.</span><span class="fu">Read</span><span class="op">())</span></span>
+<span id="cb20-44"><a href="#cb20-44" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-45"><a href="#cb20-45" aria-hidden="true" tabindex="-1"></a>            names<span class="op">.</span><span class="fu">Add</span><span class="op">(</span>reader<span class="op">.</span><span class="fu">GetString</span><span class="op">(</span><span class="dv">1</span><span class="op">));</span></span>
+<span id="cb20-46"><a href="#cb20-46" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb20-47"><a href="#cb20-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-48"><a href="#cb20-48" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> names<span class="op">;</span></span>
+<span id="cb20-49"><a href="#cb20-49" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-50"><a href="#cb20-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-51"><a href="#cb20-51" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Dispose</span><span class="op">()</span></span>
+<span id="cb20-52"><a href="#cb20-52" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-53"><a href="#cb20-53" aria-hidden="true" tabindex="-1"></a>        Connection<span class="op">.</span><span class="fu">Dispose</span><span class="op">();</span></span>
+<span id="cb20-54"><a href="#cb20-54" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-55"><a href="#cb20-55" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice09.Tests/LibraryServiceTests.cs</code>:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Services</span><span class="op">;</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> LibraryServiceTests</span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> LibraryContext <span class="fu">CreateMigrated</span><span class="op">(</span>TestDatabase db<span class="op">)</span></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>        LibraryContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">Migrate</span><span class="op">();</span></span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> context<span class="op">;</span></span>
+<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">AddAuthorWithBooks_SavesAllRows</span><span class="op">()</span></span>
+<span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-20"><a href="#cb21-20" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb21-21"><a href="#cb21-21" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> <span class="fu">CreateMigrated</span><span class="op">(</span>db<span class="op">);</span></span>
+<span id="cb21-22"><a href="#cb21-22" aria-hidden="true" tabindex="-1"></a>        LibraryService service <span class="op">=</span> <span class="kw">new</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb21-23"><a href="#cb21-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-24"><a href="#cb21-24" aria-hidden="true" tabindex="-1"></a>        Author author <span class="op">=</span> service<span class="op">.</span><span class="fu">AddAuthor</span><span class="op">(</span><span class="st">&quot;Толстой&quot;</span><span class="op">);</span></span>
+<span id="cb21-25"><a href="#cb21-25" aria-hidden="true" tabindex="-1"></a>        service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>author<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Война и мир&quot;</span><span class="op">,</span> <span class="dv">1869</span><span class="op">);</span></span>
+<span id="cb21-26"><a href="#cb21-26" aria-hidden="true" tabindex="-1"></a>        service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>author<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Анна Каренина&quot;</span><span class="op">,</span> <span class="dv">1878</span><span class="op">);</span></span>
+<span id="cb21-27"><a href="#cb21-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-28"><a href="#cb21-28" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> context<span class="op">.</span><span class="fu">Authors</span><span class="op">.</span><span class="fu">Count</span><span class="op">());</span></span>
+<span id="cb21-29"><a href="#cb21-29" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">2</span><span class="op">,</span> context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Count</span><span class="op">());</span></span>
+<span id="cb21-30"><a href="#cb21-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-31"><a href="#cb21-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-32"><a href="#cb21-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-33"><a href="#cb21-33" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">GetBooksByAuthor_ReturnsOnlyItsBooks</span><span class="op">()</span></span>
+<span id="cb21-34"><a href="#cb21-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-35"><a href="#cb21-35" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb21-36"><a href="#cb21-36" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> <span class="fu">CreateMigrated</span><span class="op">(</span>db<span class="op">);</span></span>
+<span id="cb21-37"><a href="#cb21-37" aria-hidden="true" tabindex="-1"></a>        LibraryService service <span class="op">=</span> <span class="kw">new</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb21-38"><a href="#cb21-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-39"><a href="#cb21-39" aria-hidden="true" tabindex="-1"></a>        Author tolstoy <span class="op">=</span> service<span class="op">.</span><span class="fu">AddAuthor</span><span class="op">(</span><span class="st">&quot;Толстой&quot;</span><span class="op">);</span></span>
+<span id="cb21-40"><a href="#cb21-40" aria-hidden="true" tabindex="-1"></a>        Author pushkin <span class="op">=</span> service<span class="op">.</span><span class="fu">AddAuthor</span><span class="op">(</span><span class="st">&quot;Пушкин&quot;</span><span class="op">);</span></span>
+<span id="cb21-41"><a href="#cb21-41" aria-hidden="true" tabindex="-1"></a>        service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>tolstoy<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Война и мир&quot;</span><span class="op">,</span> <span class="dv">1869</span><span class="op">);</span></span>
+<span id="cb21-42"><a href="#cb21-42" aria-hidden="true" tabindex="-1"></a>        service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>tolstoy<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Анна Каренина&quot;</span><span class="op">,</span> <span class="dv">1878</span><span class="op">);</span></span>
+<span id="cb21-43"><a href="#cb21-43" aria-hidden="true" tabindex="-1"></a>        service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>pushkin<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Евгений Онегин&quot;</span><span class="op">,</span> <span class="dv">1833</span><span class="op">);</span></span>
+<span id="cb21-44"><a href="#cb21-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-45"><a href="#cb21-45" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span>Book<span class="op">&gt;</span> books <span class="op">=</span> service<span class="op">.</span><span class="fu">GetBooksByAuthor</span><span class="op">(</span>tolstoy<span class="op">.</span><span class="fu">Id</span><span class="op">);</span></span>
+<span id="cb21-46"><a href="#cb21-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-47"><a href="#cb21-47" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb21-48"><a href="#cb21-48" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="st">&quot;Война и мир&quot;</span><span class="op">,</span> <span class="st">&quot;Анна Каренина&quot;</span> <span class="op">},</span></span>
+<span id="cb21-49"><a href="#cb21-49" aria-hidden="true" tabindex="-1"></a>            books<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">).</span><span class="fu">ToArray</span><span class="op">());</span></span>
+<span id="cb21-50"><a href="#cb21-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-51"><a href="#cb21-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-52"><a href="#cb21-52" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-53"><a href="#cb21-53" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">UpdateBookTitle_ChangesStoredValue</span><span class="op">()</span></span>
+<span id="cb21-54"><a href="#cb21-54" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-55"><a href="#cb21-55" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb21-56"><a href="#cb21-56" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> <span class="fu">CreateMigrated</span><span class="op">(</span>db<span class="op">);</span></span>
+<span id="cb21-57"><a href="#cb21-57" aria-hidden="true" tabindex="-1"></a>        LibraryService service <span class="op">=</span> <span class="kw">new</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb21-58"><a href="#cb21-58" aria-hidden="true" tabindex="-1"></a>        Author author <span class="op">=</span> service<span class="op">.</span><span class="fu">AddAuthor</span><span class="op">(</span><span class="st">&quot;Толстой&quot;</span><span class="op">);</span></span>
+<span id="cb21-59"><a href="#cb21-59" aria-hidden="true" tabindex="-1"></a>        Book book <span class="op">=</span> service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>author<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Война и мир&quot;</span><span class="op">,</span> <span class="dv">1869</span><span class="op">);</span></span>
+<span id="cb21-60"><a href="#cb21-60" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-61"><a href="#cb21-61" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> updated <span class="op">=</span> service<span class="op">.</span><span class="fu">UpdateBookTitle</span><span class="op">(</span>book<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Война и мир (т. 1)&quot;</span><span class="op">);</span></span>
+<span id="cb21-62"><a href="#cb21-62" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-63"><a href="#cb21-63" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>updated<span class="op">);</span></span>
+<span id="cb21-64"><a href="#cb21-64" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb21-65"><a href="#cb21-65" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;Война и мир (т. 1)&quot;</span><span class="op">,</span></span>
+<span id="cb21-66"><a href="#cb21-66" aria-hidden="true" tabindex="-1"></a>            context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Single</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Id</span> <span class="op">==</span> book<span class="op">.</span><span class="fu">Id</span><span class="op">).</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb21-67"><a href="#cb21-67" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-68"><a href="#cb21-68" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-69"><a href="#cb21-69" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-70"><a href="#cb21-70" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">DeleteBook_RemovesRow</span><span class="op">()</span></span>
+<span id="cb21-71"><a href="#cb21-71" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-72"><a href="#cb21-72" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb21-73"><a href="#cb21-73" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> <span class="fu">CreateMigrated</span><span class="op">(</span>db<span class="op">);</span></span>
+<span id="cb21-74"><a href="#cb21-74" aria-hidden="true" tabindex="-1"></a>        LibraryService service <span class="op">=</span> <span class="kw">new</span><span class="op">(</span>context<span class="op">);</span></span>
+<span id="cb21-75"><a href="#cb21-75" aria-hidden="true" tabindex="-1"></a>        Author author <span class="op">=</span> service<span class="op">.</span><span class="fu">AddAuthor</span><span class="op">(</span><span class="st">&quot;Толстой&quot;</span><span class="op">);</span></span>
+<span id="cb21-76"><a href="#cb21-76" aria-hidden="true" tabindex="-1"></a>        Book book <span class="op">=</span> service<span class="op">.</span><span class="fu">AddBook</span><span class="op">(</span>author<span class="op">.</span><span class="fu">Id</span><span class="op">,</span> <span class="st">&quot;Война и мир&quot;</span><span class="op">,</span> <span class="dv">1869</span><span class="op">);</span></span>
+<span id="cb21-77"><a href="#cb21-77" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-78"><a href="#cb21-78" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> deleted <span class="op">=</span> service<span class="op">.</span><span class="fu">DeleteBook</span><span class="op">(</span>book<span class="op">.</span><span class="fu">Id</span><span class="op">);</span></span>
+<span id="cb21-79"><a href="#cb21-79" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-80"><a href="#cb21-80" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>deleted<span class="op">);</span></span>
+<span id="cb21-81"><a href="#cb21-81" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Empty</span><span class="op">(</span>context<span class="op">.</span><span class="fu">Books</span><span class="op">);</span></span>
+<span id="cb21-82"><a href="#cb21-82" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Single</span><span class="op">(</span>context<span class="op">.</span><span class="fu">Authors</span><span class="op">);</span></span>
+<span id="cb21-83"><a href="#cb21-83" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-84"><a href="#cb21-84" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Прогон программы:</p>
+<pre class="text"><code>после добавления:
+  1869: Война и мир — Толстой
+  1878: Анна Каренина — Толстой
+после правки и удаления:
+  1869: Война и мир (изд. 2) — Толстой</code></pre>
+<p><strong>Проверка.</strong> Запустите тесты шага:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test <span class="at">--nologo</span> <span class="at">--filter</span> <span class="st">&quot;FullyQualifiedName~LibraryServiceTests&quot;</span></span></code></pre></div>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4</code></pre>
+<p><strong>Скриншот.</strong> Не снимался: четыре теста подтверждает вывод <code>dotnet test</code>; полный прогон решения показан в шаге 8.</p>
+<p><strong>Если пошло не так.</strong> Ошибка <code>SQLite Error 1: 'no such table: Books'</code> означает, что тест обращается к базе до <code>Database.Migrate()</code> или соединение закрылось раньше времени: <code>:memory:</code> живёт, пока открыт <code>SqliteConnection</code>. Если <code>UpdateBookTitle</code> вернул <code>false</code>, проверьте, что книга сохранена до вызова: <code>Find</code> ищет по первичному ключу.</p>
+<h3 id="шаг-5.-измените-модель-и-создайте-вторую-миграцию">Шаг 5. Измените модель и создайте вторую миграцию</h3>
+<p><strong>Зачем.</strong> Модель развивается, и схема должна догонять её без потери данных. Вторая миграция покажет, как EF Core сравнивает модель со снимком и создаёт только разницу: один новый столбец.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>Book</code> необязательное свойство:</p>
+<div class="sourceCode" id="cb25"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">string</span><span class="op">?</span> Isbn <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span></code></pre></div>
+<p>Обновите <code>AddBook</code> в сервисе, чтобы ISBN можно было передать:</p>
+<div class="sourceCode" id="cb26"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> Book <span class="fu">AddBook</span><span class="op">(</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> authorId<span class="op">,</span> <span class="dt">string</span> title<span class="op">,</span> <span class="dt">int</span> year<span class="op">,</span> <span class="dt">string</span><span class="op">?</span> isbn <span class="op">=</span> <span class="kw">null</span><span class="op">)</span></span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a>    Book book <span class="op">=</span> <span class="kw">new</span><span class="op">()</span></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a>        AuthorId <span class="op">=</span> authorId<span class="op">,</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>        Title <span class="op">=</span> title<span class="op">,</span></span>
+<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>        Year <span class="op">=</span> year<span class="op">,</span></span>
+<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a>        Isbn <span class="op">=</span> isbn<span class="op">,</span></span>
+<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb26-11"><a href="#cb26-11" aria-hidden="true" tabindex="-1"></a>    context<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">Add</span><span class="op">(</span>book<span class="op">);</span></span>
+<span id="cb26-12"><a href="#cb26-12" aria-hidden="true" tabindex="-1"></a>    context<span class="op">.</span><span class="fu">SaveChanges</span><span class="op">();</span></span>
+<span id="cb26-13"><a href="#cb26-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> book<span class="op">;</span></span>
+<span id="cb26-14"><a href="#cb26-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Теперь вставьте в <code>library.db</code> строку старой схемой, создайте миграцию и примените её:</p>
+<div class="sourceCode" id="cb27"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> src/Practice09</span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> library.db <span class="op">&lt;&lt;&#39;SQL&#39;</span></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="st">INSERT INTO Authors (Name) VALUES (&#39;Толстой&#39;);</span></span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a><span class="st">INSERT INTO Books (Title, Year, AuthorId)</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a><span class="st">VALUES (&#39;Война и мир&#39;, 1869, (SELECT Id FROM Authors WHERE Name = &#39;Толстой&#39;));</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a><span class="op">SQL</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef migrations add AddIsbn</span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef database update</span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> library.db <span class="st">&quot;PRAGMA table_info(Books);&quot;</span></span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> library.db <span class="st">&quot;SELECT Title, Isbn FROM Books;&quot;</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Фрагмент <code>migrations add</code>:</p>
+<pre class="text"><code>Build started...
+Build succeeded.
+Done. To undo this action, use &#39;ef migrations remove&#39;</code></pre>
+<p>Фрагмент <code>database update</code>:</p>
+<pre class="text"><code>Build started...
+Build succeeded.
+Applying migration &#39;20261212045954_AddIsbn&#39;.
+Done.</code></pre>
+<pre class="text"><code>0|Id|INTEGER|1||1
+1|Title|TEXT|1||0
+2|Year|INTEGER|1||0
+3|AuthorId|INTEGER|1||0
+4|Isbn|TEXT|0||0</code></pre>
+<pre class="text"><code>Война и мир|</code></pre>
+<p>Последняя строка важна: у старой записи <code>Isbn</code> пустой, но сама книга и её название сохранились. <code>ALTER TABLE ADD COLUMN</code> не пересоздаёт таблицу.</p>
+<p><strong>Проверка.</strong> Добавьте <code>tests/Practice09.Tests/MigrationTests.cs</code> и запустите только их:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">.</span><span class="fu">Infrastructure</span><span class="op">;</span></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">.</span><span class="fu">Migrations</span><span class="op">;</span></span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> MigrationTests</span>
+<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-12"><a href="#cb32-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Migrate_AppliesBothMigrations</span><span class="op">()</span></span>
+<span id="cb32-13"><a href="#cb32-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-14"><a href="#cb32-14" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb32-15"><a href="#cb32-15" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb32-16"><a href="#cb32-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-17"><a href="#cb32-17" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">Migrate</span><span class="op">();</span></span>
+<span id="cb32-18"><a href="#cb32-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-19"><a href="#cb32-19" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> applied <span class="op">=</span> context<span class="op">.</span><span class="fu">Database</span></span>
+<span id="cb32-20"><a href="#cb32-20" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">GetAppliedMigrations</span><span class="op">()</span></span>
+<span id="cb32-21"><a href="#cb32-21" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToList</span><span class="op">();</span></span>
+<span id="cb32-22"><a href="#cb32-22" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">2</span><span class="op">,</span> applied<span class="op">.</span><span class="fu">Count</span><span class="op">);</span></span>
+<span id="cb32-23"><a href="#cb32-23" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span>applied<span class="op">,</span> id <span class="op">=&gt;</span> id<span class="op">.</span><span class="fu">EndsWith</span><span class="op">(</span><span class="st">&quot;_InitialCreate&quot;</span><span class="op">));</span></span>
+<span id="cb32-24"><a href="#cb32-24" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span>applied<span class="op">,</span> id <span class="op">=&gt;</span> id<span class="op">.</span><span class="fu">EndsWith</span><span class="op">(</span><span class="st">&quot;_AddIsbn&quot;</span><span class="op">));</span></span>
+<span id="cb32-25"><a href="#cb32-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-26"><a href="#cb32-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-27"><a href="#cb32-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-28"><a href="#cb32-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Migrate_AddsIsbnColumn</span><span class="op">()</span></span>
+<span id="cb32-29"><a href="#cb32-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-30"><a href="#cb32-30" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb32-31"><a href="#cb32-31" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb32-32"><a href="#cb32-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-33"><a href="#cb32-33" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">Migrate</span><span class="op">();</span></span>
+<span id="cb32-34"><a href="#cb32-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-35"><a href="#cb32-35" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> columns <span class="op">=</span> db<span class="op">.</span><span class="fu">ColumnNames</span><span class="op">(</span><span class="st">&quot;Books&quot;</span><span class="op">);</span></span>
+<span id="cb32-36"><a href="#cb32-36" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;Id&quot;</span><span class="op">,</span> columns<span class="op">);</span></span>
+<span id="cb32-37"><a href="#cb32-37" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;Title&quot;</span><span class="op">,</span> columns<span class="op">);</span></span>
+<span id="cb32-38"><a href="#cb32-38" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;Year&quot;</span><span class="op">,</span> columns<span class="op">);</span></span>
+<span id="cb32-39"><a href="#cb32-39" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;Isbn&quot;</span><span class="op">,</span> columns<span class="op">);</span></span>
+<span id="cb32-40"><a href="#cb32-40" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-41"><a href="#cb32-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-42"><a href="#cb32-42" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-43"><a href="#cb32-43" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">AddIsbn_KeepsExistingRows</span><span class="op">()</span></span>
+<span id="cb32-44"><a href="#cb32-44" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-45"><a href="#cb32-45" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb32-46"><a href="#cb32-46" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb32-47"><a href="#cb32-47" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> first <span class="op">=</span> context<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">GetMigrations</span><span class="op">().</span><span class="fu">First</span><span class="op">();</span></span>
+<span id="cb32-48"><a href="#cb32-48" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">GetService</span><span class="op">&lt;</span>IMigrator<span class="op">&gt;().</span><span class="fu">Migrate</span><span class="op">(</span>first<span class="op">);</span></span>
+<span id="cb32-49"><a href="#cb32-49" aria-hidden="true" tabindex="-1"></a>        db<span class="op">.</span><span class="fu">Execute</span><span class="op">(</span></span>
+<span id="cb32-50"><a href="#cb32-50" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;INSERT INTO Authors (Name) VALUES (&#39;Толстой&#39;);&quot;</span><span class="op">);</span></span>
+<span id="cb32-51"><a href="#cb32-51" aria-hidden="true" tabindex="-1"></a>        db<span class="op">.</span><span class="fu">Execute</span><span class="op">(</span></span>
+<span id="cb32-52"><a href="#cb32-52" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;INSERT INTO Books (Title, Year, AuthorId) &quot;</span> <span class="op">+</span></span>
+<span id="cb32-53"><a href="#cb32-53" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;VALUES (&#39;Война и мир&#39;, 1869, 1);&quot;</span><span class="op">);</span></span>
+<span id="cb32-54"><a href="#cb32-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-55"><a href="#cb32-55" aria-hidden="true" tabindex="-1"></a>        context<span class="op">.</span><span class="fu">Database</span><span class="op">.</span><span class="fu">Migrate</span><span class="op">();</span></span>
+<span id="cb32-56"><a href="#cb32-56" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-57"><a href="#cb32-57" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext after <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb32-58"><a href="#cb32-58" aria-hidden="true" tabindex="-1"></a>        Book book <span class="op">=</span> Assert<span class="op">.</span><span class="fu">Single</span><span class="op">(</span>after<span class="op">.</span><span class="fu">Books</span><span class="op">);</span></span>
+<span id="cb32-59"><a href="#cb32-59" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Война и мир&quot;</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb32-60"><a href="#cb32-60" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Null</span><span class="op">(</span>book<span class="op">.</span><span class="fu">Isbn</span><span class="op">);</span></span>
+<span id="cb32-61"><a href="#cb32-61" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-62"><a href="#cb32-62" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb33"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ../..</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test <span class="at">--nologo</span> <span class="at">--filter</span> <span class="st">&quot;FullyQualifiedName~MigrationTests&quot;</span></span></code></pre></div>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3</code></pre>
+<p>Третий тест применяет только первую миграцию, вставляет строку старым набором столбцов, затем применяет вторую и проверяет, что запись жива.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/4-p9/step05-isbn.png" alt="Столбец Isbn добавлен, старая строка сохранилась" />
+<figcaption aria-hidden="true">Столбец Isbn добавлен, старая строка сохранилась</figcaption>
+</figure>
+<p>На снимке видно: <code>PRAGMA table_info(Books)</code> содержит <code>Isbn</code> последним столбцом, а запрос <code>SELECT Title, Isbn</code> возвращает книгу с пустым ISBN.</p>
+<p><strong>Если пошло не так.</strong> Если <code>migrations add AddIsbn</code> создал пустую миграцию, значит, EF Core не увидел изменение модели: проверьте, что свойство добавлено в класс <code>Book</code>, а не в другой класс. Ошибка <code>no such column: Isbn</code> при запросе означает, что миграция создана, но не применена: выполните <code>dotnet ef database update</code>. Команда <code>dotnet ef</code> должна запускаться из <code>src/Practice09</code>, иначе она создаст <code>library.db</code> в другом каталоге.</p>
+<h3 id="шаг-6.-сгенерируйте-модель-из-готовой-базы">Шаг 6. Сгенерируйте модель из готовой базы</h3>
+<p><strong>Зачем.</strong> Частая рабочая ситуация: база уже живёт на сервере, а приложение только пишется. Вместо ручного переписывания схемы вы просите EF Core сгенерировать контекст и сущности из базы, а потом работаете с ними как с обычными классами.</p>
+<p><strong>Выполните.</strong> Создайте «чужую» базу <code>legacy.db</code> с другой схемой:</p>
+<div class="sourceCode" id="cb35"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> src/Practice09</span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> legacy.db <span class="op">&lt;&lt;&#39;SQL&#39;</span></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="st">CREATE TABLE Authors (</span></span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a><span class="st">    AuthorId INTEGER PRIMARY KEY AUTOINCREMENT,</span></span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a><span class="st">    FullName TEXT NOT NULL</span></span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a><span class="st">);</span></span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a><span class="st">CREATE TABLE Books (</span></span>
+<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a><span class="st">    BookId INTEGER PRIMARY KEY AUTOINCREMENT,</span></span>
+<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a><span class="st">    AuthorId INTEGER NOT NULL REFERENCES Authors (AuthorId),</span></span>
+<span id="cb35-10"><a href="#cb35-10" aria-hidden="true" tabindex="-1"></a><span class="st">    Title TEXT NOT NULL,</span></span>
+<span id="cb35-11"><a href="#cb35-11" aria-hidden="true" tabindex="-1"></a><span class="st">    PublishedYear INTEGER NOT NULL</span></span>
+<span id="cb35-12"><a href="#cb35-12" aria-hidden="true" tabindex="-1"></a><span class="st">);</span></span>
+<span id="cb35-13"><a href="#cb35-13" aria-hidden="true" tabindex="-1"></a><span class="st">INSERT INTO Authors (FullName) VALUES (&#39;Толстой&#39;);</span></span>
+<span id="cb35-14"><a href="#cb35-14" aria-hidden="true" tabindex="-1"></a><span class="st">INSERT INTO Books (AuthorId, Title, PublishedYear)</span></span>
+<span id="cb35-15"><a href="#cb35-15" aria-hidden="true" tabindex="-1"></a><span class="st">VALUES (1, &#39;Война и мир&#39;, 1869), (1, &#39;Анна Каренина&#39;, 1878);</span></span>
+<span id="cb35-16"><a href="#cb35-16" aria-hidden="true" tabindex="-1"></a><span class="op">SQL</span></span></code></pre></div>
+<p>Сгенерируйте контекст:</p>
+<div class="sourceCode" id="cb36"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef dbcontext scaffold <span class="st">&quot;Data Source=legacy.db&quot;</span> <span class="dt">\</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>  Microsoft.EntityFrameworkCore.Sqlite <span class="dt">\</span></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--output-dir</span> Scaffolded <span class="at">--context</span> LegacyContext <span class="at">--no-onconfiguring</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Команда печатает только сборку, файлы появляются молча:</p>
+<pre class="text"><code>Build started...
+Build succeeded.</code></pre>
+<pre class="text"><code>Author.cs
+Book.cs
+LegacyContext.cs</code></pre>
+<p><strong>Проверка.</strong> Откройте <code>src/Practice09/Scaffolded/LegacyContext.cs</code>. В нём две сущности <code>DbSet</code>, а связь описана в <code>OnModelCreating</code>:</p>
+<div class="sourceCode" id="cb39"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>modelBuilder<span class="op">.</span><span class="fu">Entity</span><span class="op">&lt;</span>Book<span class="op">&gt;(</span>entity <span class="op">=&gt;</span></span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a>    entity<span class="op">.</span><span class="fu">HasOne</span><span class="op">(</span>d <span class="op">=&gt;</span> d<span class="op">.</span><span class="fu">Author</span><span class="op">).</span><span class="fu">WithMany</span><span class="op">(</span>p <span class="op">=&gt;</span> p<span class="op">.</span><span class="fu">Books</span><span class="op">)</span></span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">HasForeignKey</span><span class="op">(</span>d <span class="op">=&gt;</span> d<span class="op">.</span><span class="fu">AuthorId</span><span class="op">)</span></span>
+<span id="cb39-5"><a href="#cb39-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">OnDelete</span><span class="op">(</span>DeleteBehavior<span class="op">.</span><span class="fu">ClientSetNull</span><span class="op">);</span></span>
+<span id="cb39-6"><a href="#cb39-6" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
+<div class="sourceCode" id="cb40"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">partial</span> <span class="kw">class</span> Book</span>
+<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb40-3"><a href="#cb40-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> BookId <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb40-4"><a href="#cb40-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> AuthorId <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb40-5"><a href="#cb40-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Title <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="kw">null</span><span class="op">!;</span></span>
+<span id="cb40-6"><a href="#cb40-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> PublishedYear <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb40-7"><a href="#cb40-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">virtual</span> Author Author <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span> <span class="op">=</span> <span class="kw">null</span><span class="op">!;</span></span>
+<span id="cb40-8"><a href="#cb40-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Скриншот.</strong> Не снимался: результат шага это файлы, а не вывод консоли; их сравнение показано в шаге 7.</p>
+<p><strong>Если пошло не так.</strong> Сообщение <code>More than one DbContext was found</code> появится на следующих командах <code>dotnet ef</code>: после scaffold в проекте два контекста, и нужно указывать <code>--context LibraryContext</code> или <code>--context LegacyContext</code>. Если scaffold сгенерировал пустой контекст, проверьте строку подключения: файл <code>legacy.db</code> должен существовать в том каталоге, откуда вы запускаете команду.</p>
+<h3 id="шаг-7.-сравните-сгенерированный-код-с-ручной-моделью">Шаг 7. Сравните сгенерированный код с ручной моделью</h3>
+<p><strong>Зачем.</strong> Два контекста описывают почти одни и те же данные, но называют их по-разному. Сравнение показывает главное: Code First идёт от имён разработчика, Database First идёт от имён базы, и это различие остаётся в коде навсегда, пока вы его не переименуете.</p>
+<p><strong>Выполните.</strong> Вернитесь в корень решения:</p>
+<div class="sourceCode" id="cb41"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> ../..</span></code></pre></div>
+<p>Дополните <code>TestDatabase</code>: добавьте <code>using Practice09.Scaffolded;</code> и метод:</p>
+<div class="sourceCode" id="cb42"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> LegacyContext <span class="fu">CreateLegacyContext</span><span class="op">()</span></span>
+<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a>    DbContextOptions<span class="op">&lt;</span>LegacyContext<span class="op">&gt;</span> options <span class="op">=</span></span>
+<span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a>        <span class="kw">new</span> DbContextOptionsBuilder<span class="op">&lt;</span>LegacyContext<span class="op">&gt;()</span></span>
+<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">UseSqlite</span><span class="op">(</span>Connection<span class="op">)</span></span>
+<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Options</span><span class="op">;</span></span>
+<span id="cb42-7"><a href="#cb42-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> <span class="kw">new</span> <span class="fu">LegacyContext</span><span class="op">(</span>options<span class="op">);</span></span>
+<span id="cb42-8"><a href="#cb42-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice09.Tests/ScaffoldTests.cs</code>:</p>
+<div class="sourceCode" id="cb43"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Scaffolded</span><span class="op">;</span></span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> LegacyBook <span class="op">=</span> Practice09<span class="op">.</span><span class="fu">Scaffolded</span><span class="op">.</span><span class="fu">Book</span><span class="op">;</span></span>
+<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-6"><a href="#cb43-6" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb43-7"><a href="#cb43-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-8"><a href="#cb43-8" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ScaffoldTests</span>
+<span id="cb43-9"><a href="#cb43-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb43-10"><a href="#cb43-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> <span class="dt">void</span> <span class="fu">CreateLegacySchema</span><span class="op">(</span>TestDatabase db<span class="op">)</span></span>
+<span id="cb43-11"><a href="#cb43-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb43-12"><a href="#cb43-12" aria-hidden="true" tabindex="-1"></a>        db<span class="op">.</span><span class="fu">Execute</span><span class="op">(</span></span>
+<span id="cb43-13"><a href="#cb43-13" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;&quot;&quot;</span></span>
+<span id="cb43-14"><a href="#cb43-14" aria-hidden="true" tabindex="-1"></a>            CREATE TABLE <span class="fu">Authors</span> <span class="op">(</span></span>
+<span id="cb43-15"><a href="#cb43-15" aria-hidden="true" tabindex="-1"></a>                AuthorId INTEGER PRIMARY KEY AUTOINCREMENT<span class="op">,</span></span>
+<span id="cb43-16"><a href="#cb43-16" aria-hidden="true" tabindex="-1"></a>                FullName TEXT NOT NULL</span>
+<span id="cb43-17"><a href="#cb43-17" aria-hidden="true" tabindex="-1"></a>            <span class="op">);</span></span>
+<span id="cb43-18"><a href="#cb43-18" aria-hidden="true" tabindex="-1"></a>            CREATE TABLE <span class="fu">Books</span> <span class="op">(</span></span>
+<span id="cb43-19"><a href="#cb43-19" aria-hidden="true" tabindex="-1"></a>                BookId INTEGER PRIMARY KEY AUTOINCREMENT<span class="op">,</span></span>
+<span id="cb43-20"><a href="#cb43-20" aria-hidden="true" tabindex="-1"></a>                AuthorId INTEGER NOT NULL REFERENCES <span class="fu">Authors</span> <span class="op">(</span>AuthorId<span class="op">),</span></span>
+<span id="cb43-21"><a href="#cb43-21" aria-hidden="true" tabindex="-1"></a>                Title TEXT NOT NULL<span class="op">,</span></span>
+<span id="cb43-22"><a href="#cb43-22" aria-hidden="true" tabindex="-1"></a>                PublishedYear INTEGER NOT NULL</span>
+<span id="cb43-23"><a href="#cb43-23" aria-hidden="true" tabindex="-1"></a>            <span class="op">);</span></span>
+<span id="cb43-24"><a href="#cb43-24" aria-hidden="true" tabindex="-1"></a>            INSERT INTO <span class="fu">Authors</span> <span class="op">(</span>FullName<span class="op">)</span> <span class="fu">VALUES</span> <span class="op">(</span>&#39;Толстой&#39;<span class="op">);</span></span>
+<span id="cb43-25"><a href="#cb43-25" aria-hidden="true" tabindex="-1"></a>            INSERT INTO <span class="fu">Books</span> <span class="op">(</span>AuthorId<span class="op">,</span> Title<span class="op">,</span> PublishedYear<span class="op">)</span></span>
+<span id="cb43-26"><a href="#cb43-26" aria-hidden="true" tabindex="-1"></a>            <span class="fu">VALUES</span> <span class="op">(</span><span class="dv">1</span><span class="op">,</span> &#39;Война и мир&#39;<span class="op">,</span> <span class="dv">1869</span><span class="op">);</span></span>
+<span id="cb43-27"><a href="#cb43-27" aria-hidden="true" tabindex="-1"></a>            <span class="st">&quot;&quot;&quot;);</span></span>
+<span id="cb43-28"><a href="#cb43-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb43-29"><a href="#cb43-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-30"><a href="#cb43-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb43-31"><a href="#cb43-31" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">LegacyContext_ReadsScaffoldedTables</span><span class="op">()</span></span>
+<span id="cb43-32"><a href="#cb43-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb43-33"><a href="#cb43-33" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb43-34"><a href="#cb43-34" aria-hidden="true" tabindex="-1"></a>        <span class="fu">CreateLegacySchema</span><span class="op">(</span>db<span class="op">);</span></span>
+<span id="cb43-35"><a href="#cb43-35" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LegacyContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateLegacyContext</span><span class="op">();</span></span>
+<span id="cb43-36"><a href="#cb43-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-37"><a href="#cb43-37" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Толстой&quot;</span><span class="op">,</span> Assert<span class="op">.</span><span class="fu">Single</span><span class="op">(</span>context<span class="op">.</span><span class="fu">Authors</span><span class="op">).</span><span class="fu">FullName</span><span class="op">);</span></span>
+<span id="cb43-38"><a href="#cb43-38" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1869</span><span class="op">,</span> Assert<span class="op">.</span><span class="fu">Single</span><span class="op">(</span>context<span class="op">.</span><span class="fu">Books</span><span class="op">).</span><span class="fu">PublishedYear</span><span class="op">);</span></span>
+<span id="cb43-39"><a href="#cb43-39" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb43-40"><a href="#cb43-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-41"><a href="#cb43-41" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb43-42"><a href="#cb43-42" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">LegacyContext_LoadsNavigationProperty</span><span class="op">()</span></span>
+<span id="cb43-43"><a href="#cb43-43" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb43-44"><a href="#cb43-44" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb43-45"><a href="#cb43-45" aria-hidden="true" tabindex="-1"></a>        <span class="fu">CreateLegacySchema</span><span class="op">(</span>db<span class="op">);</span></span>
+<span id="cb43-46"><a href="#cb43-46" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LegacyContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateLegacyContext</span><span class="op">();</span></span>
+<span id="cb43-47"><a href="#cb43-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-48"><a href="#cb43-48" aria-hidden="true" tabindex="-1"></a>        LegacyBook book <span class="op">=</span> context<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb43-49"><a href="#cb43-49" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Include</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">Author</span><span class="op">)</span></span>
+<span id="cb43-50"><a href="#cb43-50" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Single</span><span class="op">();</span></span>
+<span id="cb43-51"><a href="#cb43-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-52"><a href="#cb43-52" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Толстой&quot;</span><span class="op">,</span> book<span class="op">.</span><span class="fu">Author</span><span class="op">.</span><span class="fu">FullName</span><span class="op">);</span></span>
+<span id="cb43-53"><a href="#cb43-53" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb43-54"><a href="#cb43-54" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-55"><a href="#cb43-55" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb43-56"><a href="#cb43-56" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Models_UseDifferentNamesForSameData</span><span class="op">()</span></span>
+<span id="cb43-57"><a href="#cb43-57" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb43-58"><a href="#cb43-58" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb43-59"><a href="#cb43-59" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext manual <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb43-60"><a href="#cb43-60" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LegacyContext scaffolded <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateLegacyContext</span><span class="op">();</span></span>
+<span id="cb43-61"><a href="#cb43-61" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-62"><a href="#cb43-62" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span><span class="op">[]</span> manualNames <span class="op">=</span> manual<span class="op">.</span><span class="fu">Model</span></span>
+<span id="cb43-63"><a href="#cb43-63" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">FindEntityType</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">.</span><span class="fu">Book</span><span class="op">))!</span></span>
+<span id="cb43-64"><a href="#cb43-64" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">GetProperties</span><span class="op">()</span></span>
+<span id="cb43-65"><a href="#cb43-65" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Select</span><span class="op">(</span>property <span class="op">=&gt;</span> property<span class="op">.</span><span class="fu">Name</span><span class="op">)</span></span>
+<span id="cb43-66"><a href="#cb43-66" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToArray</span><span class="op">();</span></span>
+<span id="cb43-67"><a href="#cb43-67" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span><span class="op">[]</span> scaffoldedNames <span class="op">=</span> scaffolded<span class="op">.</span><span class="fu">Model</span></span>
+<span id="cb43-68"><a href="#cb43-68" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">FindEntityType</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>LegacyBook<span class="op">))!</span></span>
+<span id="cb43-69"><a href="#cb43-69" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">GetProperties</span><span class="op">()</span></span>
+<span id="cb43-70"><a href="#cb43-70" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Select</span><span class="op">(</span>property <span class="op">=&gt;</span> property<span class="op">.</span><span class="fu">Name</span><span class="op">)</span></span>
+<span id="cb43-71"><a href="#cb43-71" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToArray</span><span class="op">();</span></span>
+<span id="cb43-72"><a href="#cb43-72" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-73"><a href="#cb43-73" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;Id&quot;</span><span class="op">,</span> manualNames<span class="op">);</span></span>
+<span id="cb43-74"><a href="#cb43-74" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;Year&quot;</span><span class="op">,</span> manualNames<span class="op">);</span></span>
+<span id="cb43-75"><a href="#cb43-75" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;BookId&quot;</span><span class="op">,</span> scaffoldedNames<span class="op">);</span></span>
+<span id="cb43-76"><a href="#cb43-76" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;PublishedYear&quot;</span><span class="op">,</span> scaffoldedNames<span class="op">);</span></span>
+<span id="cb43-77"><a href="#cb43-77" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">DoesNotContain</span><span class="op">(</span><span class="st">&quot;PublishedYear&quot;</span><span class="op">,</span> manualNames<span class="op">);</span></span>
+<span id="cb43-78"><a href="#cb43-78" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb43-79"><a href="#cb43-79" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice09.Tests/ModelTests.cs</code>:</p>
+<div class="sourceCode" id="cb44"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">EntityFrameworkCore</span><span class="op">;</span></span>
+<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb44-3"><a href="#cb44-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice09<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb44-4"><a href="#cb44-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-5"><a href="#cb44-5" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice09<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb44-6"><a href="#cb44-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-7"><a href="#cb44-7" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ModelTests</span>
+<span id="cb44-8"><a href="#cb44-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb44-9"><a href="#cb44-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb44-10"><a href="#cb44-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Model_TitleIsRequiredAndLimited</span><span class="op">()</span></span>
+<span id="cb44-11"><a href="#cb44-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb44-12"><a href="#cb44-12" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb44-13"><a href="#cb44-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb44-14"><a href="#cb44-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-15"><a href="#cb44-15" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> title <span class="op">=</span> context<span class="op">.</span><span class="fu">Model</span></span>
+<span id="cb44-16"><a href="#cb44-16" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">FindEntityType</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>Book<span class="op">))!</span></span>
+<span id="cb44-17"><a href="#cb44-17" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">FindProperty</span><span class="op">(</span><span class="fu">nameof</span><span class="op">(</span>Book<span class="op">.</span><span class="fu">Title</span><span class="op">))!;</span></span>
+<span id="cb44-18"><a href="#cb44-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-19"><a href="#cb44-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>title<span class="op">.</span><span class="fu">IsNullable</span> <span class="kw">is</span> <span class="kw">false</span><span class="op">);</span></span>
+<span id="cb44-20"><a href="#cb44-20" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">200</span><span class="op">,</span> title<span class="op">.</span><span class="fu">GetMaxLength</span><span class="op">());</span></span>
+<span id="cb44-21"><a href="#cb44-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb44-22"><a href="#cb44-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-23"><a href="#cb44-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb44-24"><a href="#cb44-24" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Model_HasIndexOnTitle</span><span class="op">()</span></span>
+<span id="cb44-25"><a href="#cb44-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb44-26"><a href="#cb44-26" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> TestDatabase db <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb44-27"><a href="#cb44-27" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> LibraryContext context <span class="op">=</span> db<span class="op">.</span><span class="fu">CreateContext</span><span class="op">();</span></span>
+<span id="cb44-28"><a href="#cb44-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-29"><a href="#cb44-29" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> indexes <span class="op">=</span> context<span class="op">.</span><span class="fu">Model</span></span>
+<span id="cb44-30"><a href="#cb44-30" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">FindEntityType</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>Book<span class="op">))!</span></span>
+<span id="cb44-31"><a href="#cb44-31" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">GetIndexes</span><span class="op">()</span></span>
+<span id="cb44-32"><a href="#cb44-32" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">Select</span><span class="op">(</span>index <span class="op">=&gt;</span> index<span class="op">.</span><span class="fu">Properties</span><span class="op">.</span><span class="fu">Single</span><span class="op">().</span><span class="fu">Name</span><span class="op">)</span></span>
+<span id="cb44-33"><a href="#cb44-33" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ToArray</span><span class="op">();</span></span>
+<span id="cb44-34"><a href="#cb44-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-35"><a href="#cb44-35" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="fu">nameof</span><span class="op">(</span>Book<span class="op">.</span><span class="fu">Title</span><span class="op">),</span> indexes<span class="op">);</span></span>
+<span id="cb44-36"><a href="#cb44-36" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="fu">nameof</span><span class="op">(</span>Book<span class="op">.</span><span class="fu">AuthorId</span><span class="op">),</span> indexes<span class="op">);</span></span>
+<span id="cb44-37"><a href="#cb44-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb44-38"><a href="#cb44-38" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Прогон новых тестов:</p>
+<div class="sourceCode" id="cb45"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test <span class="at">--nologo</span> <span class="dt">\</span></span>
+<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">--filter</span> <span class="st">&quot;FullyQualifiedName~ScaffoldTests|FullyQualifiedName~ModelTests&quot;</span></span></code></pre></div>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5</code></pre>
+<p><strong>Проверка.</strong> Пять тестов покрывают три обещания: scaffold-контекст читает таблицы, подгружает навигационное свойство через <code>Include</code>, а метаданные двух моделей действительно расходятся по именам. Если тест <code>Models_UseDifferentNamesForSameData</code> проходит, значит, вы работаете именно с двумя разными описаниями одной предметной области.</p>
+<p>Сравните модели по таблице:</p>
+<table>
+<colgroup>
+<col style="width: 16%" />
+<col style="width: 50%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Что</th>
+<th>Ручная модель</th>
+<th>Scaffold</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Ключ книги</td>
+<td><code>Id</code></td>
+<td><code>BookId</code></td>
+</tr>
+<tr class="even">
+<td>Ключ автора</td>
+<td><code>Id</code></td>
+<td><code>AuthorId</code></td>
+</tr>
+<tr class="odd">
+<td>Имя автора</td>
+<td><code>Name</code></td>
+<td><code>FullName</code></td>
+</tr>
+<tr class="even">
+<td>Год</td>
+<td><code>Year</code></td>
+<td><code>PublishedYear</code></td>
+</tr>
+<tr class="odd">
+<td>Классы</td>
+<td>обычные</td>
+<td><code>partial</code>, коллекции <code>virtual</code></td>
+</tr>
+<tr class="even">
+<td>Настройка связи</td>
+<td>соглашения</td>
+<td><code>OnModelCreating</code> из базы</td>
+</tr>
+<tr class="odd">
+<td>Ограничение длины</td>
+<td><code>HasMaxLength(200)</code></td>
+<td>нет, в SQLite его неоткуда взять</td>
+</tr>
+<tr class="even">
+<td>Источник правды</td>
+<td>C#-классы</td>
+<td>схема базы</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/4-p9/step07-scaffold.png" alt="Тесты ScaffoldTests: сгенерированный контекст читает legacy-базу" />
+<figcaption aria-hidden="true">Тесты ScaffoldTests: сгенерированный контекст читает legacy-базу</figcaption>
+</figure>
+<p>На снимке видно: три теста прошли, значит, scaffold-контекст читает таблицы, подгружает навигационное свойство и действительно отличается от ручной модели по именам.</p>
+<p><strong>Если пошло не так.</strong> Ошибка <code>CS0104: Book is an ambiguous reference</code> означает, что в файле видны два класса <code>Book</code>: используйте псевдоним <code>using LegacyBook = Practice09.Scaffolded.Book;</code>. Если <code>LegacyContext_ReadsScaffoldedTables</code> падает с <code>no such table</code>, значит, <code>CreateLegacySchema</code> создал таблицы в другом соединении: контекст должен получать то же <code>Connection</code>, что и тестовая база.</p>
+<h3 id="шаг-8.-итог-выберите-подход">Шаг 8. Итог: выберите подход</h3>
+<p><strong>Зачем.</strong> Инструменты освоены, осталось решение. На работе выбор диктует не вкус, а исходная точка: есть ли уже база и кто её владелец.</p>
+<p><strong>Выполните.</strong> Из корня решения прогоните все тесты:</p>
+<div class="sourceCode" id="cb47"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test <span class="at">--nologo</span></span></code></pre></div>
+<p>Сравните подходы:</p>
+<table>
+<colgroup>
+<col style="width: 22%" />
+<col style="width: 33%" />
+<col style="width: 44%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Вопрос</th>
+<th>Code First</th>
+<th>Database First</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Что есть в начале</td>
+<td>C#-модель</td>
+<td>готовая база</td>
+</tr>
+<tr class="even">
+<td>Кто меняет схему</td>
+<td>миграции из кода</td>
+<td>база, затем повторный scaffold</td>
+</tr>
+<tr class="odd">
+<td>История изменений</td>
+<td><code>Migrations/</code> и <code>__EFMigrationsHistory</code></td>
+<td>внешние средства базы</td>
+</tr>
+<tr class="even">
+<td>Ручные правки модели</td>
+<td>основные</td>
+<td>теряются при повторной генерации</td>
+</tr>
+<tr class="odd">
+<td>Когда выбирать</td>
+<td>новый проект</td>
+<td>интеграция с существующей базой</td>
+</tr>
+<tr class="even">
+<td>Риск</td>
+<td>разойтись с реальной базой</td>
+<td>разойтись со своей моделью</td>
+</tr>
+</tbody>
+</table>
+<p>Запишите выбор в <code>practice09/README.md</code>: для каждого из двух случаев, нового проекта и проекта с работающей базой, укажите подход и одно предложение причины.</p>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    12, Skipped:     0, Total:    12</code></pre>
+<p><strong>Проверка.</strong> Четыре набора тестов вместе дают 12 зелёных тестов: <code>LibraryServiceTests</code> (4), <code>MigrationTests</code> (3), <code>ScaffoldTests</code> (3), <code>ModelTests</code> (2). В <code>src/Practice09/Migrations</code> две миграции, в <code>src/Practice09/Scaffolded</code> три сгенерированных файла.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/4-p9/step08-final.png" alt="Полный прогон: 12 тестов прошли" />
+<figcaption aria-hidden="true">Полный прогон: 12 тестов прошли</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Если тестов меньше 12, часть файлов не попала в тестовый проект: проверьте <code>dotnet test --list-tests</code> и имена классов. Если <code>dotnet test</code> из корня не находит решение, убедитесь, что вы в каталоге <code>practice09</code> и что файл называется <code>Practice09.slnx</code>.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Номер варианта совпадает с номером бригады. Контракт общий: структура решения и шаги те же, меняются предметная область, имена сущностей, данные и добавляемое поле. В каждом варианте:</p>
+<ul>
+<li>замените <code>Author</code> и <code>Book</code> на указанные сущности, сохранив связь «один ко многим»;</li>
+<li>наполните базу данными варианта и обновите ожидаемые значения в тестах;</li>
+<li>вторую миграцию назовите по добавляемому полю;</li>
+<li>для Database First создайте <code>legacy.db</code> с таблицами варианта и сгенерируйте контекст командой scaffold;</li>
+<li>приёмочный критерий проверяется командой <code>dotnet test</code> и запросом из варианта.</li>
+</ul>
+<table>
+<colgroup>
+<col style="width: 7%" />
+<col style="width: 19%" />
+<col style="width: 50%" />
+<col style="width: 23%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Данные</th>
+<th>Приёмочный критерий</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>Автор <code>Толстой</code>, книги <code>Война и мир</code> 1869 и <code>Анна Каренина</code> 1878; поле <code>Isbn</code></td>
+<td>2 книги, каталог по году, <code>Isbn</code> пустой у старых строк</td>
+<td>Библиотека</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Категория <code>Инструменты</code>, товары <code>Дрель</code> 3200 и <code>Шуруповёрт</code> 5400; поле <code>Sku</code></td>
+<td>2 товара, сумма цен 8600</td>
+<td>Склад</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Клиент <code>Иванов</code>, заказы <code>Ноутбук</code> 45000 и <code>Мышь</code> 1500; поле <code>TrackNumber</code></td>
+<td>2 заказа, максимальная сумма 45000</td>
+<td>Интернет-магазин</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Группа <code>ИБ-243</code>, студенты <code>Анна</code> 4.5 и <code>Борис</code> 3.8; поле <code>Email</code></td>
+<td>2 студента, средний балл 4.15</td>
+<td>Деканат</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>Маршрут <code>Москва</code>, рейсы <code>СПб</code> 650 и <code>Казань</code> 820; поле <code>Gate</code></td>
+<td>2 рейса, сумма длительности 1470</td>
+<td>Аэропорт</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>Команда <code>Спартак</code>, игроки <code>Вратарь</code> 1 и <code>Нападающий</code> 9; поле <code>Goals</code></td>
+<td>2 игрока, сумма голов 10</td>
+<td>Спортклуб</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>Склад <code>Центральный</code>, детали <code>Болт</code> 12 и <code>Гайка</code> 30; поле <code>Article</code></td>
+<td>2 детали, общее количество 42</td>
+<td>Завод</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>Врач <code>Петрова</code>, приёмы <code>Осмотр</code> 30 и <code>Консультация</code> 45; поле <code>Cabinet</code></td>
+<td>2 приёма, сумма минут 75</td>
+<td>Поликлиника</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>Курс <code>C#</code>, уроки <code>Основы</code> 2 и <code>EF Core</code> 3; поле <code>VideoUrl</code></td>
+<td>2 урока, сумма часов 5</td>
+<td>Онлайн-школа</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>Ресторан <code>Восток</code>, блюда <code>Суп</code> 320 и <code>Плов</code> 480; поле <code>Calories</code></td>
+<td>2 блюда, сумма цен 800</td>
+<td>Кафе</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>Гараж <code>Север</code>, автомобили <code>Лада</code> 2015 и <code>КамАЗ</code> 2020; поле <code>Vin</code></td>
+<td>2 автомобиля, самый новый 2020</td>
+<td>Автопарк</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>Отель <code>Южный</code>, номера <code>Стандарт</code> 2500 и <code>Люкс</code> 5600; поле <code>Floor</code></td>
+<td>2 номера, сумма цен 8100</td>
+<td>Гостиница</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>Банк <code>Сбер</code>, счета <code>Зарплатный</code> 120000 и <code>Накопительный</code> 80000; поле <code>Iban</code></td>
+<td>2 счёта, общий баланс 200000</td>
+<td>Банк</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>Театр <code>Драма</code>, спектакли <code>Гамлет</code> 160 и <code>Вишнёвый сад</code> 140; поле <code>AgeLimit</code></td>
+<td>2 спектакля, сумма минут 300</td>
+<td>Театр</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>Лаборатория <code>Химия</code>, опыты <code>Опыт A</code> 5 и <code>Опыт B</code> 7; поле <code>Reagent</code></td>
+<td>2 опыта, сумма проб 12</td>
+<td>Наука</td>
+</tr>
+</tbody>
+</table>
+<p>Например, для варианта 5: сущности <code>Route</code> и <code>Flight</code>, добавляемое поле <code>Gate</code>, в <code>legacy.db</code> столбцы <code>RouteId</code> и <code>FlightId</code>, ожидаемая сумма длительности 1470. Эталон проверен на предметной области варианта 1 (библиотека): после выбора варианта обновите константы в коде и ожидаемые значения в тестах.</p>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 58%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Решение создано, EF Core и SQLite подключены, тестовый проект ссылается на основной</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Шаг 2: модель, <code>LibraryContext</code>, 2 сущности и ограничение <code>Title</code></td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Шаг 3: миграция <code>InitialCreate</code> применена, в базе таблицы и история</td>
+<td>12</td>
+</tr>
+<tr class="even">
+<td>Шаг 4: CRUD через <code>DbSet</code>, 4 теста <code>LibraryServiceTests</code> зелёные</td>
+<td>13</td>
+</tr>
+<tr class="odd">
+<td>Шаг 5: миграция <code>AddIsbn</code>, столбец добавлен, старая строка сохранилась</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<td>Шаг 6: <code>legacy.db</code> создана, scaffold выдал контекст и две сущности</td>
+<td>15</td>
+</tr>
+<tr class="odd">
+<td>Шаг 7: сравнение моделей, 5 тестов <code>ScaffoldTests</code> и <code>ModelTests</code> зелёные</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Шаг 8: полный прогон 12 тестов, выбор подхода обоснован в README</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<td>Вариант выполнен по своим данным, приёмочный критерий соблюдён</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Отчёт и скриншоты приложены, даны ответы на контрольные вопросы</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<p>Максимум за работу — 100 баллов.</p>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Чем Code First отличается от Database First и что в каждом подходе является источником правды?</li>
+<li>Зачем нужна таблица <code>__EFMigrationsHistory</code> и что произойдёт, если применить миграцию к базе без неё?</li>
+<li>Почему <code>dotnet ef</code> не запускает <code>Program.cs</code> и зачем нужен <code>IDesignTimeDbContextFactory</code>?</li>
+<li>Чем миграция отличается от <code>EnsureCreated</code> и когда используют каждый вариант?</li>
+<li>Что именно генерирует <code>dotnet ef dbcontext scaffold</code> и почему его классы помечены <code>partial</code>?</li>
+<li>Почему после scaffold команды <code>dotnet ef</code> требуют <code>--context</code>?</li>
+<li>Как выбрать подход для нового проекта и для проекта с уже работающей базой?</li>
+</ol>
+<h2 id="ответы-на-контрольные-вопросы">Ответы на контрольные вопросы</h2>
+<ol type="1">
+<li>В Code First источник правды это C#-классы: схема строится из модели миграциями. В Database First источник правды это база: классы генерируются из неё командой scaffold.</li>
+<li>Таблица хранит имена применённых миграций. EF Core сравнивает их с набором миграций в сборке и применяет только новые. Если истории нет, <code>database update</code> попытается применить все миграции заново и упадёт на уже существующих таблицах.</li>
+<li>Команда создаёт контекст для проектирования, не выполняя точку входа приложения. Фабрика <code>IDesignTimeDbContextFactory</code> сообщает строку подключения и провайдер, иначе EF Core не знает, к какой базе подключаться.</li>
+<li><code>EnsureCreated</code> создаёт схему один раз и не ведёт истории; миграции хранят историю и умеют обновлять существующую базу. <code>EnsureCreated</code> подходит для тестов и учебных примеров, миграции для сопровождения.</li>
+<li>Scaffold генерирует <code>DbContext</code>, классы сущностей и настройку модели из таблиц, ключей и внешних ключей базы. Классы помечены <code>partial</code>, чтобы вы могли дописать свои методы в отдельном файле, не теряя сгенерированный код при повторном запуске.</li>
+<li>В проекте два класса, наследующих <code>DbContext</code>: <code>LibraryContext</code> и <code>LegacyContext</code>. EF Core не может выбрать один за вас и просит указать контекст явно.</li>
+<li>Для нового проекта берите Code First: модель под вашим контролем, а миграции фиксируют каждое изменение. Для проекта с работающей базой начинайте с Database First: scaffold сэкономит дни ручного переписывания схемы.</li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Каталог <code>practice09</code> с файлом <code>Practice09.slnx</code> и проектами <code>src/Practice09</code> и <code>tests/Practice09.Tests</code>.</li>
+<li>Две миграции в <code>src/Practice09/Migrations</code> и сгенерированные файлы в <code>src/Practice09/Scaffolded</code>.</li>
+<li><code>dotnet test Practice09.slnx</code> из каталога <code>practice09</code> завершается успешно, 12 тестов зелёные.</li>
+<li>Скриншоты прогонов приложены к отчёту.</li>
+<li>В <code>README.md</code> указаны номер варианта, выбранный подход для двух ситуаций и фактический прогон с вашими данными.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li><a href="lecture-05.html">Лекция «Entity Framework Core. ORM для C#» (занятие 14)</a></li>
+<li><a href="../solutions/practice-09">Эталон решения <code>solutions/practice-09</code></a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/ef/core/managing-schemas/migrations/">Миграции в EF Core</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/ef/core/managing-schemas/scaffolding/">Обратная разработка модели из базы</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/ef/core/dbcontext-configuration/">Настройка DbContext</a></li>
+<li><a href="https://learn.microsoft.com/ru-ru/ef/core/providers/sqlite/">Провайдер SQLite</a></li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

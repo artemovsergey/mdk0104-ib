@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сортировка, фильтрация, поиск, пагинация</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-18.-сортировка-фильтрация-поиск-пагинация">Практическая работа 18. Сортировка, фильтрация, поиск, пагинация</h1>
+<p><strong>Тема:</strong> запрос списка в ASP.NET Core Minimal API: query-параметры, сортировка по whitelist, фильтрация, поиск, пагинация и метаданные ответа.</p>
+<p><strong>Аудитория:</strong> ИБ-243, специальность 09.02.07 «Информационные системы и программирование».</p>
+<p><strong>Время:</strong> 2 часа.</p>
+<p><strong>Пререквизиты:</strong> практическая работа 17 «Разработка REST API» (<code>course/chapter-04/practice-11.md</code>): Minimal API, EF Core, SQLite, DTO и интеграционные тесты через <code>WebApplicationFactory</code>.</p>
+<p><strong>Инструменты:</strong> .NET SDK 10.0, ASP.NET Core 10.0, EF Core 10.0.0, SQLite 3.45 или новее, <code>dotnet-ef</code> 10.0.0, xUnit 2.9.3, <code>Microsoft.AspNetCore.Mvc.Testing</code> 10.0.0, <code>curl</code>, <code>python3</code>.</p>
+<p><strong>Вариант:</strong> номер варианта равен номеру бригады. Если бригад больше пятнадцати, берётся <code>((номер бригады - 1) mod 15) + 1</code>. Если номер бригады неизвестен или работу выполняет один студент, вариант равен <code>((номер в журнале - 1) mod 15) + 1</code>: номера 1-15 дают сам номер, 16 - вариант 1, 17 - вариант 2 и так далее. Таблица вариантов - в разделе «Варианты заданий».</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Научиться превращать «отдать весь список» в управляемый запрос. Вы прочитаете query-параметры в отдельный контракт, проверите их до обращения к базе, соберёте фильтры и сортировку в один <code>IQueryable</code>, отдадите страницу с метаданными и закрепите поведение интеграционными тестами.</p>
+<p>Работа формирует ПК 1.3 (доработка модуля по техническому заданию) и ОК 03 (самостоятельное освоение новых возможностей: вы сверяетесь с документацией ASP.NET Core и с эталоном).</p>
+<p>В результате вы:</p>
+<ul>
+<li>создадите решение <code>Practice12</code> на основе практики 11;</li>
+<li>расширите начальные данные до десяти книг и проведёте миграцию;</li>
+<li>прочитаете <code>orderBy</code>, <code>desc</code>, <code>author</code>, <code>year</code>, <code>yearFrom</code>, <code>yearTo</code>, <code>q</code>, <code>page</code>, <code>pageSize</code> через <code>[AsParameters]</code>;</li>
+<li>ограничите сортировку whitelist полей и вернёте 400 на неизвестное;</li>
+<li>добавите фильтрацию и поиск по подстроке;</li>
+<li>добавите пагинацию с проверкой границ и ответ <code>items</code>/<code>total</code>/<code>page</code>/<code>pageSize</code>/<code>totalPages</code>;</li>
+<li>проверите комбинации параметров и крайние случаи;</li>
+<li>напишете интеграционные тесты через <code>WebApplicationFactory</code>.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<pre class="text"><code>solutions/practice-12/
+├── Practice12.slnx
+├── src/Practice12/
+│   ├── Contracts/
+│   │   ├── BookContracts.cs
+│   │   ├── BookQuery.cs
+│   │   ├── BookValidator.cs
+│   │   └── PagedResult.cs
+│   ├── Data/
+│   │   ├── BookQueries.cs
+│   │   └── LibraryContext.cs
+│   ├── Migrations/
+│   ├── Models/
+│   │   └── Book.cs
+│   ├── Program.cs
+│   └── appsettings.json
+└── tests/Practice12.Tests/
+    ├── ApiFactory.cs
+    └── BooksApiTests.cs</code></pre>
+<p>Эталонное решение лежит в <code>solutions/practice-12</code>, в нём 24 интеграционных теста. Ваша структура может отличаться именами вспомогательных файлов, но параметры запроса, формат ответа и имена тестов из шага 8 должны совпадать с эталоном.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p><strong>Query-параметры.</strong> В адресе <code>GET /api/books?orderBy=title&amp;page=2</code> часть после <code>?</code> - строка запроса: пары <code>имя=значение</code>, разделённые <code>&amp;</code>. В отличие от пути, она не выбирает ресурс, а уточняет его представление: те же книги, но отсортированные и разбитые на страницы. Minimal API привязывает такие значения к параметрам обработчика по имени. Для одного-двух значений хватает отдельных аргументов (<code>string? orderBy, int? page</code>), для десятка удобнее класс-контракт с атрибутом <code>[AsParameters]</code>: каждое public-свойство привязывается к одноимённому query-параметру.</p>
+<p><strong>Whitelist.</strong> Значение из интернета нельзя превращать в произвольное выражение сортировки. Если позволить клиенту выбирать любое поле и подставлять его в дерево выражений, клиент сможет сортировать по служебным полям, а неизвестное поле даст 500 или утечку структуры таблицы. Whitelist - список разрешённых полей: всё остальное отклоняется с кодом 400.</p>
+<p><strong>IQueryable и отложенное выполнение.</strong> <code>Where</code>, <code>OrderBy</code>, <code>Skip</code> и <code>Take</code> не выполняют запрос, а достраивают его описание. EF Core переводит всё описание в один SQL-запрос в момент <code>ToListAsync</code>. Поэтому фильтр, сортировку и страницу применяют к одному <code>IQueryable</code> до материализации: база отдаст только нужные строки.</p>
+<p><strong>Метаданные страницы.</strong> Клиенту мало массива элементов: ему нужно знать, сколько всего записей подошло под фильтр и сколько страниц получилось. Ответ <code>items</code>/<code>total</code>/<code>page</code>/<code>pageSize</code>/<code>totalPages</code> даёт это без второго запроса. <code>total</code> считается по выборке до <code>Skip</code>/<code>Take</code>, а <code>totalPages</code> - как <code>ceil(total / pageSize)</code>; при пустой выборке страниц ноль.</p>
+<p><strong>Коды ответов.</strong> Некорректное значение параметра (например, <code>pageSize=100</code>) - это 400 с <code>ProblemDetails</code>. Страница за пределами диапазона - не ошибка: коллекция существует, просто запрошенная страница пуста, поэтому приходит 200 с пустым <code>items</code> и сохранённым <code>total</code>.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-подготовьте-решение-practice12-на-основе-practice11">Шаг 1. Подготовьте решение Practice12 на основе Practice11</h3>
+<p><strong>Зачем.</strong> Новая практика развивает готовый API из практики 11: модель, контекст, CRUD-обработчики и тестовая фабрика уже написаны. Копия под новым именем сохраняет их, а переименование проектов и пространств имён даёт самостоятельное решение, которое можно сдавать отдельно.</p>
+<p><strong>Выполните.</strong> Возьмите своё решение практики 11. Если его нет под рукой, в репозитории курса есть эталон <code>solutions/practice-11</code>. Из корня репозитория (bash, Linux или Git Bash):</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cp</span> <span class="at">-r</span> solutions/practice-11 solutions/practice-12</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> <span class="at">-rf</span> solutions/practice-12/src/Practice11/bin <span class="dt">\</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/src/Practice11/obj <span class="dt">\</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/tests/Practice11.Tests/bin <span class="dt">\</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/tests/Practice11.Tests/obj</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> <span class="at">-f</span> solutions/practice-12/src/Practice11/library.db</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="fu">mv</span> solutions/practice-12/src/Practice11 <span class="dt">\</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/src/Practice12</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="fu">mv</span> solutions/practice-12/tests/Practice11.Tests <span class="dt">\</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/tests/Practice12.Tests</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="fu">mv</span> solutions/practice-12/src/Practice12/Practice11.csproj <span class="dt">\</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/src/Practice12/Practice12.csproj</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="fu">mv</span> solutions/practice-12/tests/Practice12.Tests/Practice11.Tests.csproj <span class="dt">\</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/tests/Practice12.Tests/Practice12.Tests.csproj</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a><span class="fu">mv</span> solutions/practice-12/Practice11.slnx <span class="dt">\</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/Practice12.slnx</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a><span class="fu">mv</span> solutions/practice-12/src/Practice12/Practice11.http <span class="dt">\</span></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    solutions/practice-12/src/Practice12/Practice12.http</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a><span class="fu">grep</span> <span class="at">-rl</span> Practice11 solutions/practice-12 <span class="dt">\</span></span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="cf">while</span> <span class="bu">read</span> <span class="at">-r</span> <span class="va">file</span><span class="kw">;</span> <span class="cf">do</span></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>        <span class="fu">sed</span> <span class="at">-i</span> <span class="st">&#39;s/Practice11/Practice12/g&#39;</span> <span class="st">&quot;</span><span class="va">$file</span><span class="st">&quot;</span></span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>      <span class="cf">done</span></span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build solutions/practice-12/Practice12.slnx</span></code></pre></div>
+<p>Те же действия в PowerShell (Windows):</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">Copy-Item</span> <span class="op">-</span>Recurse solutions<span class="op">/</span>practice<span class="op">-</span>11 solutions<span class="op">/</span>practice<span class="op">-</span>12</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="fu">Remove-Item</span> <span class="op">-</span>Recurse <span class="op">-</span>Force `</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>src<span class="op">/</span>Practice11<span class="op">/</span>bin<span class="op">,</span> `</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>src<span class="op">/</span>Practice11<span class="op">/</span>obj<span class="op">,</span> `</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>bin<span class="op">,</span> `</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>obj</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="fu">Remove-Item</span> <span class="op">-</span>Force solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>src<span class="op">/</span>Practice11<span class="op">/</span>library<span class="op">.</span><span class="fu">db</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="fu">Rename-Item</span> solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>src<span class="op">/</span>Practice11 Practice12</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="fu">Rename-Item</span> solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>tests<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span> Practice12<span class="op">.</span><span class="fu">Tests</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="fu">Rename-Item</span> solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>src<span class="op">/</span>Practice12<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">csproj</span> `</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    Practice12<span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="fu">Rename-Item</span> `</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>tests<span class="op">/</span>Practice12<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>Practice11<span class="op">.</span><span class="fu">Tests</span><span class="op">.</span><span class="fu">csproj</span> `</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    Practice12<span class="op">.</span><span class="fu">Tests</span><span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="fu">Rename-Item</span> solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>Practice11<span class="op">.</span><span class="fu">slnx</span> Practice12<span class="op">.</span><span class="fu">slnx</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="fu">Get-ChildItem</span> solutions<span class="op">/</span>practice<span class="op">-</span>12 <span class="op">-</span>Recurse <span class="op">-</span>File <span class="op">|</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Where-Object</span> <span class="op">{</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>        <span class="va">$_</span><span class="op">.</span><span class="fu">Extension</span> <span class="op">-</span>in <span class="st">&#39;.cs&#39;</span><span class="op">,</span> <span class="st">&#39;.csproj&#39;</span><span class="op">,</span> <span class="st">&#39;.slnx&#39;</span><span class="op">,</span> <span class="st">&#39;.json&#39;</span><span class="op">,</span> <span class="st">&#39;.http&#39;</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span> <span class="op">|</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    <span class="fu">ForEach-Object</span> <span class="op">{</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>        <span class="op">(</span><span class="fu">Get-Content</span> <span class="va">$_</span><span class="op">.</span><span class="fu">FullName</span><span class="op">)</span> <span class="op">-</span>replace <span class="st">&#39;Practice11&#39;</span><span class="op">,</span> <span class="st">&#39;Practice12&#39;</span> <span class="op">|</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>            <span class="fu">Set-Content</span> <span class="va">$_</span><span class="op">.</span><span class="fu">FullName</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>dotnet build solutions<span class="op">/</span>practice<span class="op">-</span>12<span class="op">/</span>Practice12<span class="op">.</span><span class="fu">slnx</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Build succeeded.
+    0 Error(s)</code></pre>
+<p>Предупреждения <code>NU1902</code>/<code>NU1903</code> о транзитивных зависимостях EF Core - известные предупреждения аудита NuGet, они не мешают работе.</p>
+<p><strong>Проверка.</strong> В каталоге <code>solutions/practice-12</code> нет файлов и каталогов с именем <code>Practice11</code>, а сборка завершается с кодом 0:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">grep</span> <span class="at">-r</span> Practice11 solutions/practice-12 <span class="at">--include</span><span class="op">=</span><span class="st">&#39;*.cs&#39;</span> <span class="dt">\</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--include</span><span class="op">=</span><span class="st">&#39;*.csproj&#39;</span> <span class="at">--include</span><span class="op">=</span><span class="st">&#39;*.slnx&#39;</span> <span class="kw">|</span> <span class="fu">wc</span> <span class="at">-l</span></span></code></pre></div>
+<p>Команда печатает <code>0</code>.</p>
+<p><strong>Скриншот.</strong> Не требуется: результат шага - успешная сборка.</p>
+<p><strong>Если пошло не так.</strong> Если <code>grep</code> находит совпадения, значит часть файлов не попала под переименование: проверьте расширения из списка. Ошибка <code>Project ... was not found</code> при сборке означает, что путь в <code>Practice12.slnx</code> не совпал с новым именем каталога. В PowerShell <code>Set-Content</code> может переписать файл в кодировке UTF-8 с BOM - для C# и JSON это допустимо.</p>
+<h3 id="шаг-2.-расширьте-начальные-данные-и-примените-миграцию">Шаг 2. Расширьте начальные данные и примените миграцию</h3>
+<p><strong>Зачем.</strong> На трёх книгах не видно ни страниц, ни порядка сортировки. Десять книг разных авторов и годов дают осмысленные страницы по три записи и проверяемые фильтры. Миграция переносит новую модель в базу как в практике 11.</p>
+<p><strong>Выполните.</strong> В <code>src/Practice12/Data/LibraryContext.cs</code> у книги с <code>Id = 3</code> замените закрывающую строку <code>});</code> на <code>},</code> и добавьте семь книг, а последнюю закройте <code>});</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> Book</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>                Id <span class="op">=</span> <span class="dv">4</span><span class="op">,</span> Title <span class="op">=</span> <span class="st">&quot;C# in Depth&quot;</span><span class="op">,</span> Author <span class="op">=</span> <span class="st">&quot;Jon Skeet&quot;</span><span class="op">,</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>                Year <span class="op">=</span> <span class="dv">2019</span><span class="op">,</span> Isbn <span class="op">=</span> <span class="st">&quot;978-1617294532&quot;</span><span class="op">,</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>                AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">18</span><span class="op">)</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>            <span class="op">},</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> Book</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>                Id <span class="op">=</span> <span class="dv">5</span><span class="op">,</span> Title <span class="op">=</span> <span class="st">&quot;Pro .NET Memory Management&quot;</span><span class="op">,</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>                Author <span class="op">=</span> <span class="st">&quot;Konrad Kokosa&quot;</span><span class="op">,</span> Year <span class="op">=</span> <span class="dv">2018</span><span class="op">,</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>                Isbn <span class="op">=</span> <span class="st">&quot;978-1484240267&quot;</span><span class="op">,</span> AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">19</span><span class="op">)</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>            <span class="op">},</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> Book</span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>                Id <span class="op">=</span> <span class="dv">6</span><span class="op">,</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>                Title <span class="op">=</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>                    <span class="st">&quot;Dependency Injection Principles, Practices, and Patterns&quot;</span><span class="op">,</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>                Author <span class="op">=</span> <span class="st">&quot;Mark Seemann&quot;</span><span class="op">,</span> Year <span class="op">=</span> <span class="dv">2019</span><span class="op">,</span></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>                Isbn <span class="op">=</span> <span class="st">&quot;978-1617294730&quot;</span><span class="op">,</span> AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">20</span><span class="op">)</span></span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>            <span class="op">},</span></span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> Book</span>
+<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a>                Id <span class="op">=</span> <span class="dv">7</span><span class="op">,</span> Title <span class="op">=</span> <span class="st">&quot;The C# Programming Language&quot;</span><span class="op">,</span></span>
+<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a>                Author <span class="op">=</span> <span class="st">&quot;Anders Hejlsberg&quot;</span><span class="op">,</span> Year <span class="op">=</span> <span class="dv">2010</span><span class="op">,</span></span>
+<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a>                Isbn <span class="op">=</span> <span class="st">&quot;978-0321741765&quot;</span><span class="op">,</span> AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">21</span><span class="op">)</span></span>
+<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a>            <span class="op">},</span></span>
+<span id="cb6-27"><a href="#cb6-27" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> Book</span>
+<span id="cb6-28"><a href="#cb6-28" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb6-29"><a href="#cb6-29" aria-hidden="true" tabindex="-1"></a>                Id <span class="op">=</span> <span class="dv">8</span><span class="op">,</span> Title <span class="op">=</span> <span class="st">&quot;SQL Server Query Performance Tuning&quot;</span><span class="op">,</span></span>
+<span id="cb6-30"><a href="#cb6-30" aria-hidden="true" tabindex="-1"></a>                Author <span class="op">=</span> <span class="st">&quot;Grant Fritchey&quot;</span><span class="op">,</span> Year <span class="op">=</span> <span class="dv">2014</span><span class="op">,</span></span>
+<span id="cb6-31"><a href="#cb6-31" aria-hidden="true" tabindex="-1"></a>                Isbn <span class="op">=</span> <span class="st">&quot;978-1430248637&quot;</span><span class="op">,</span> AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">22</span><span class="op">)</span></span>
+<span id="cb6-32"><a href="#cb6-32" aria-hidden="true" tabindex="-1"></a>            <span class="op">},</span></span>
+<span id="cb6-33"><a href="#cb6-33" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> Book</span>
+<span id="cb6-34"><a href="#cb6-34" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb6-35"><a href="#cb6-35" aria-hidden="true" tabindex="-1"></a>                Id <span class="op">=</span> <span class="dv">9</span><span class="op">,</span> Title <span class="op">=</span> <span class="st">&quot;Designing Data-Intensive Applications&quot;</span><span class="op">,</span></span>
+<span id="cb6-36"><a href="#cb6-36" aria-hidden="true" tabindex="-1"></a>                Author <span class="op">=</span> <span class="st">&quot;Martin Kleppmann&quot;</span><span class="op">,</span> Year <span class="op">=</span> <span class="dv">2017</span><span class="op">,</span></span>
+<span id="cb6-37"><a href="#cb6-37" aria-hidden="true" tabindex="-1"></a>                Isbn <span class="op">=</span> <span class="st">&quot;978-1449373320&quot;</span><span class="op">,</span> AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">23</span><span class="op">)</span></span>
+<span id="cb6-38"><a href="#cb6-38" aria-hidden="true" tabindex="-1"></a>            <span class="op">},</span></span>
+<span id="cb6-39"><a href="#cb6-39" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> Book</span>
+<span id="cb6-40"><a href="#cb6-40" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb6-41"><a href="#cb6-41" aria-hidden="true" tabindex="-1"></a>                Id <span class="op">=</span> <span class="dv">10</span><span class="op">,</span> Title <span class="op">=</span> <span class="st">&quot;Refactoring&quot;</span><span class="op">,</span> Author <span class="op">=</span> <span class="st">&quot;Martin Fowler&quot;</span><span class="op">,</span></span>
+<span id="cb6-42"><a href="#cb6-42" aria-hidden="true" tabindex="-1"></a>                Year <span class="op">=</span> <span class="dv">2018</span><span class="op">,</span> Isbn <span class="op">=</span> <span class="st">&quot;978-0134757599&quot;</span><span class="op">,</span></span>
+<span id="cb6-43"><a href="#cb6-43" aria-hidden="true" tabindex="-1"></a>                AddedAt <span class="op">=</span> <span class="kw">new</span> <span class="fu">DateTime</span><span class="op">(</span><span class="dv">2026</span><span class="op">,</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">24</span><span class="op">)</span></span>
+<span id="cb6-44"><a href="#cb6-44" aria-hidden="true" tabindex="-1"></a>            <span class="op">});</span></span></code></pre></div>
+<p>Создайте миграцию и примените её из <code>solutions/practice-12</code>:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef migrations add MoreBooks <span class="at">--project</span> src/Practice12</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> ef database update <span class="at">--project</span> src/Practice12</span></code></pre></div>
+<p>В Linux, если <code>dotnet ef</code> не находит SDK, сначала выполните <code>export DOTNET_ROOT="$HOME/.dotnet"</code> и добавьте <code>$HOME/.dotnet/tools</code> в <code>PATH</code>.</p>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Build started...
+Build succeeded.
+Done. To undo this action, use &#39;ef migrations remove&#39;</code></pre>
+<p>Применение миграции заканчивается строкой <code>Done.</code>.</p>
+<p><strong>Проверка.</strong> В базе десять книг:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">sqlite3</span> src/Practice12/library.db <span class="st">&quot;select count(*) from Books;&quot;</span></span></code></pre></div>
+<pre class="text"><code>10</code></pre>
+<p><strong>Скриншот.</strong> Не требуется: число книг видно в терминале.</p>
+<p><strong>Если пошло не так.</strong> Ошибка <code>UNIQUE constraint failed: Books.Id</code> означает, что в базе остались книги, созданные на практике 11: удалите <code>src/Practice12/library.db</code> и выполните <code>dotnet ef database update</code> заново. <code>no such table: Books</code> - миграция не применена. <code>PendingModelChangesWarning</code> в тестах означает, что модель изменена после последней миграции: создайте новую миграцию.</p>
+<h3 id="шаг-3.-ограничьте-сортировку-whitelist-полей">Шаг 3. Ограничьте сортировку whitelist полей</h3>
+<p><strong>Зачем.</strong> Параметры <code>orderBy</code> и <code>desc</code> задают порядок, но принимать от клиента любую строку опасно: неизвестное поле должно давать понятный 400, а не исключение в глубине EF Core. Здесь же появляется контракт <code>BookQuery</code>, который читает query-параметры за вас.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice12/Contracts/BookQuery.cs</code>:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice12<span class="op">.</span><span class="fu">Contracts</span><span class="op">;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> BookQuery</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> <span class="kw">readonly</span> <span class="dt">string</span><span class="op">[]</span> SortFields <span class="op">=</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">[</span><span class="st">&quot;id&quot;</span><span class="op">,</span> <span class="st">&quot;title&quot;</span><span class="op">,</span> <span class="st">&quot;author&quot;</span><span class="op">,</span> <span class="st">&quot;year&quot;</span><span class="op">];</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span><span class="op">?</span> OrderBy <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span><span class="op">?</span> Desc <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span> Descending <span class="op">=&gt;</span> Desc <span class="op">??</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> SortField <span class="op">=&gt;</span> <span class="dt">string</span><span class="op">.</span><span class="fu">IsNullOrWhiteSpace</span><span class="op">(</span>OrderBy<span class="op">)</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">?</span> <span class="st">&quot;id&quot;</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> OrderBy<span class="op">.</span><span class="fu">Trim</span><span class="op">().</span><span class="fu">ToLowerInvariant</span><span class="op">();</span></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> Dictionary<span class="op">&lt;</span><span class="dt">string</span><span class="op">,</span> <span class="dt">string</span><span class="op">[]&gt;</span> <span class="fu">Validate</span><span class="op">()</span></span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> errors <span class="op">=</span> <span class="kw">new</span> Dictionary<span class="op">&lt;</span><span class="dt">string</span><span class="op">,</span> <span class="dt">string</span><span class="op">[]&gt;();</span></span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(!</span>SortFields<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span>SortField<span class="op">))</span></span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;orderBy&quot;</span><span class="op">]</span> <span class="op">=</span></span>
+<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a>                <span class="op">[</span>$<span class="st">&quot;Допустимые поля: {string.Join(&quot;</span><span class="op">,</span> <span class="st">&quot;, SortFields)}.&quot;</span><span class="op">];</span></span>
+<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> errors<span class="op">;</span></span>
+<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Типы <code>bool?</code> и <code>int?</code> здесь не случайны: <code>[AsParameters]</code> требует передать в строке запроса каждое необязательное непримитивное значение без значения по умолчанию, а nullable-свойство без параметра просто остаётся <code>null</code>.</p>
+<p>Создайте <code>src/Practice12/Data/BookQueries.cs</code> с сортировкой:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice12<span class="op">.</span><span class="fu">Models</span><span class="op">;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice12<span class="op">.</span><span class="fu">Data</span><span class="op">;</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> BookQueries</span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> IQueryable<span class="op">&lt;</span>Book<span class="op">&gt;</span> <span class="fu">ApplySort</span><span class="op">(</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span> IQueryable<span class="op">&lt;</span>Book<span class="op">&gt;</span> query<span class="op">,</span> <span class="dt">string</span> field<span class="op">,</span> <span class="dt">bool</span> desc<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">(</span>field<span class="op">,</span> desc<span class="op">)</span> <span class="kw">switch</span></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span><span class="st">&quot;title&quot;</span><span class="op">,</span> <span class="kw">false</span><span class="op">)</span> <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Title</span><span class="op">).</span><span class="fu">ThenBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Id</span><span class="op">),</span></span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span><span class="st">&quot;title&quot;</span><span class="op">,</span> <span class="kw">true</span><span class="op">)</span> <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderByDescending</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Title</span><span class="op">)</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>                <span class="op">.</span><span class="fu">ThenBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Id</span><span class="op">),</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span><span class="st">&quot;author&quot;</span><span class="op">,</span> <span class="kw">false</span><span class="op">)</span> <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Author</span><span class="op">)</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>                <span class="op">.</span><span class="fu">ThenBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Title</span><span class="op">),</span></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span><span class="st">&quot;author&quot;</span><span class="op">,</span> <span class="kw">true</span><span class="op">)</span> <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderByDescending</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Author</span><span class="op">)</span></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>                <span class="op">.</span><span class="fu">ThenBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Title</span><span class="op">),</span></span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span><span class="st">&quot;year&quot;</span><span class="op">,</span> <span class="kw">false</span><span class="op">)</span> <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Year</span><span class="op">).</span><span class="fu">ThenBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Id</span><span class="op">),</span></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span><span class="st">&quot;year&quot;</span><span class="op">,</span> <span class="kw">true</span><span class="op">)</span> <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderByDescending</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Year</span><span class="op">)</span></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>                <span class="op">.</span><span class="fu">ThenBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Id</span><span class="op">),</span></span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span><span class="st">&quot;id&quot;</span><span class="op">,</span> <span class="kw">true</span><span class="op">)</span> <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderByDescending</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Id</span><span class="op">),</span></span>
+<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>            _ <span class="op">=&gt;</span> query<span class="op">.</span><span class="fu">OrderBy</span><span class="op">(</span>b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">Id</span><span class="op">),</span></span>
+<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a>        <span class="op">};</span></span>
+<span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените обработчик списка в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>books<span class="op">.</span><span class="fu">MapGet</span><span class="op">(</span><span class="st">&quot;/&quot;</span><span class="op">,</span> <span class="fu">async</span> <span class="op">([</span>AsParameters<span class="op">]</span> BookQuery filter<span class="op">,</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>    LibraryContext db<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> errors <span class="op">=</span> filter<span class="op">.</span><span class="fu">Validate</span><span class="op">();</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>errors<span class="op">.</span><span class="fu">Count</span> <span class="op">&gt;</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Results<span class="op">.</span><span class="fu">ValidationProblem</span><span class="op">(</span>errors<span class="op">);</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> result <span class="op">=</span> await db<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ApplySort</span><span class="op">(</span>filter<span class="op">.</span><span class="fu">SortField</span><span class="op">,</span> filter<span class="op">.</span><span class="fu">Descending</span><span class="op">)</span></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ToListAsync</span><span class="op">();</span></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> Results<span class="op">.</span><span class="fu">Ok</span><span class="op">(</span>result<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>ToDto<span class="op">).</span><span class="fu">ToList</span><span class="op">());</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Запустите приложение и запросите сортировку:</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice12 <span class="at">--urls</span> http://localhost:5000</span></code></pre></div>
+<div class="sourceCode" id="cb15"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?orderBy=title&quot;</span> <span class="dt">\</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool <span class="kw">|</span> <span class="fu">grep</span> <span class="st">&#39;&quot;title&quot;&#39;</span></span></code></pre></div>
+<pre class="text"><code>    &quot;title&quot;: &quot;ASP.NET Core in Action&quot;,
+    &quot;title&quot;: &quot;C# in Depth&quot;,
+    &quot;title&quot;: &quot;CLR via C#&quot;,
+    &quot;title&quot;: &quot;Dependency Injection Principles, Practices, and Patterns&quot;,
+    &quot;title&quot;: &quot;Designing Data-Intensive Applications&quot;,
+    &quot;title&quot;: &quot;Entity Framework Core in Action&quot;,
+    &quot;title&quot;: &quot;Pro .NET Memory Management&quot;,
+    &quot;title&quot;: &quot;Refactoring&quot;,
+    &quot;title&quot;: &quot;SQL Server Query Performance Tuning&quot;,
+    &quot;title&quot;: &quot;The C# Programming Language&quot;,</code></pre>
+<p>Неизвестное поле отклоняется:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;http://localhost:5000/api/books?orderBy=price&quot;</span></span></code></pre></div>
+<pre class="text"><code>400</code></pre>
+<p><strong>Проверка.</strong> Порядок названий совпадает с алфавитным, <code>?desc=true</code> переворачивает его, а <code>?orderBy=price</code> возвращает 400 и тело <code>application/problem+json</code> с ключом <code>orderBy</code>.</p>
+<p><strong>Скриншот.</strong> Не требуется: порядок названий виден в терминале.</p>
+<p><strong>Если пошло не так.</strong> Если запрос без параметров падает с <code>BadHttpRequestException: Required parameter ... was not provided</code>, значит свойство не nullable: замените <code>bool Desc</code> и <code>int Page</code> на <code>bool?</code> и <code>int?</code>. Если <code>orderBy=Title</code> не сортирует, проверьте <code>ToLowerInvariant</code> в <code>SortField</code>. Если 400 приходит на правильное поле, сверьте написание с массивом <code>SortFields</code>.</p>
+<h3 id="шаг-4.-добавьте-фильтрацию-по-полям">Шаг 4. Добавьте фильтрацию по полям</h3>
+<p><strong>Зачем.</strong> Клиент хочет выбрать книги конкретного автора или за годы. Фильтры складываются с сортировкой в один <code>IQueryable</code>, поэтому в базу уйдёт один запрос с <code>WHERE</code> и <code>ORDER BY</code>, а не выборка всей таблицы в память.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>BookQuery</code> свойства и в метод <code>Validate</code> перед <code>return errors;</code> проверку диапазона:</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span><span class="op">?</span> Author <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span><span class="op">?</span> Year <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span><span class="op">?</span> YearFrom <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span><span class="op">?</span> YearTo <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>YearFrom <span class="kw">is</span> <span class="dt">int</span> from <span class="op">&amp;&amp;</span> YearTo <span class="kw">is</span> <span class="dt">int</span> to <span class="op">&amp;&amp;</span> from <span class="op">&gt;</span> to<span class="op">)</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;yearTo&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;Год окончания не меньше года начала.&quot;</span><span class="op">];</span></span></code></pre></div>
+<p>В начале <code>BookQueries.cs</code> добавьте <code>using Practice12.Contracts;</code> - тип <code>BookQuery</code> объявлен в пространстве имён <code>Practice12.Contracts</code>:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice12<span class="op">.</span><span class="fu">Contracts</span><span class="op">;</span></span></code></pre></div>
+<p>Затем добавьте в класс <code>BookQueries</code> метод фильтрации перед <code>ApplySort</code>:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> IQueryable<span class="op">&lt;</span>Book<span class="op">&gt;</span> <span class="fu">ApplyFilters</span><span class="op">(</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>        <span class="kw">this</span> IQueryable<span class="op">&lt;</span>Book<span class="op">&gt;</span> query<span class="op">,</span> BookQuery filter<span class="op">)</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(!</span><span class="dt">string</span><span class="op">.</span><span class="fu">IsNullOrWhiteSpace</span><span class="op">(</span>filter<span class="op">.</span><span class="fu">Author</span><span class="op">))</span></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>            <span class="dt">var</span> author <span class="op">=</span> filter<span class="op">.</span><span class="fu">Author</span><span class="op">.</span><span class="fu">Trim</span><span class="op">().</span><span class="fu">ToLower</span><span class="op">();</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a>            query <span class="op">=</span> query<span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Author</span><span class="op">.</span><span class="fu">ToLower</span><span class="op">()</span> <span class="op">==</span> author<span class="op">);</span></span>
+<span id="cb22-8"><a href="#cb22-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb22-9"><a href="#cb22-9" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>filter<span class="op">.</span><span class="fu">Year</span> <span class="kw">is</span> <span class="dt">int</span> year<span class="op">)</span></span>
+<span id="cb22-10"><a href="#cb22-10" aria-hidden="true" tabindex="-1"></a>            query <span class="op">=</span> query<span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span> <span class="op">==</span> year<span class="op">);</span></span>
+<span id="cb22-11"><a href="#cb22-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>filter<span class="op">.</span><span class="fu">YearFrom</span> <span class="kw">is</span> <span class="dt">int</span> from<span class="op">)</span></span>
+<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a>            query <span class="op">=</span> query<span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span> <span class="op">&gt;=</span> from<span class="op">);</span></span>
+<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>filter<span class="op">.</span><span class="fu">YearTo</span> <span class="kw">is</span> <span class="dt">int</span> to<span class="op">)</span></span>
+<span id="cb22-14"><a href="#cb22-14" aria-hidden="true" tabindex="-1"></a>            query <span class="op">=</span> query<span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Year</span> <span class="op">&lt;=</span> to<span class="op">);</span></span>
+<span id="cb22-15"><a href="#cb22-15" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> query<span class="op">;</span></span>
+<span id="cb22-16"><a href="#cb22-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div>
+<p>В обработчике добавьте вызов между <code>db.Books</code> и <code>ApplySort</code>:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> result <span class="op">=</span> await db<span class="op">.</span><span class="fu">Books</span></span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ApplyFilters</span><span class="op">(</span>filter<span class="op">)</span></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ApplySort</span><span class="op">(</span>filter<span class="op">.</span><span class="fu">SortField</span><span class="op">,</span> filter<span class="op">.</span><span class="fu">Descending</span><span class="op">)</span></span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ToListAsync</span><span class="op">();</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Автор ищется без учёта регистра:</p>
+<div class="sourceCode" id="cb24"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?author=jon%20skeet&quot;</span> <span class="dt">\</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<div class="sourceCode" id="cb25"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="ot">[</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;id&quot;</span><span class="fu">:</span> <span class="dv">4</span><span class="fu">,</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;title&quot;</span><span class="fu">:</span> <span class="st">&quot;C# in Depth&quot;</span><span class="fu">,</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;author&quot;</span><span class="fu">:</span> <span class="st">&quot;Jon Skeet&quot;</span><span class="fu">,</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;year&quot;</span><span class="fu">:</span> <span class="dv">2019</span><span class="fu">,</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;isbn&quot;</span><span class="fu">:</span> <span class="st">&quot;978-1617294532&quot;</span></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a><span class="ot">]</span></span></code></pre></div>
+<p>Диапазон лет отдаёт пять книг:</p>
+<div class="sourceCode" id="cb26"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?yearFrom=2017&amp;yearTo=2019&quot;</span> <span class="dt">\</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-o</span> <span class="st">&#39;&quot;id&quot;&#39;</span> <span class="kw">|</span> <span class="fu">wc</span> <span class="at">-l</span></span></code></pre></div>
+<pre class="text"><code>5</code></pre>
+<p>Перевёрнутый диапазон отклоняется:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;http://localhost:5000/api/books?yearFrom=2020&amp;yearTo=2010&quot;</span></span></code></pre></div>
+<pre class="text"><code>400</code></pre>
+<p><strong>Проверка.</strong> <code>author=Jon%20Skeet</code> возвращает ровно одну книгу, число книг в диапазоне 2017-2019 равно пяти, а <code>yearFrom</code> больше <code>yearTo</code> даёт 400 с ключом <code>yearTo</code>.</p>
+<p><strong>Скриншот.</strong> Не требуется: ответы проверяются командами.</p>
+<p><strong>Если пошло не так.</strong> Если фильтр по автору ничего не находит, проверьте, что сравниваете <code>Trim().ToLower()</code> с обеих сторон. Если <code>?year=2019</code> возвращает пусто, возможно, вы сравниваете год как строку. Если диапазон не применяется, убедитесь, что <code>ApplyFilters</code> вызван до <code>ApplySort</code> и до материализации.</p>
+<h3 id="шаг-5.-добавьте-поиск-по-подстроке">Шаг 5. Добавьте поиск по подстроке</h3>
+<p><strong>Зачем.</strong> Фильтры ищут точное значение, а поиск <code>q</code> отвечает на запрос «где встречается это слово»: он проверяет название и автора одновременно. Это тот же <code>WHERE</code>, но с <code>LIKE</code>, поэтому его место - рядом с остальными фильтрами.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>BookQuery</code> свойство <code>Q</code>:</p>
+<div class="sourceCode" id="cb30"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span><span class="op">?</span> Q <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span></code></pre></div>
+<p>В <code>BookQueries.cs</code> добавьте <code>using Microsoft.EntityFrameworkCore;</code> и перед <code>return query;</code> в <code>ApplyFilters</code> - блок поиска:</p>
+<div class="sourceCode" id="cb31"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(!</span><span class="dt">string</span><span class="op">.</span><span class="fu">IsNullOrWhiteSpace</span><span class="op">(</span>filter<span class="op">.</span><span class="fu">Q</span><span class="op">))</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a>            <span class="dt">var</span> pattern <span class="op">=</span> $<span class="st">&quot;%{filter.Q.Trim()}%&quot;</span><span class="op">;</span></span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>            query <span class="op">=</span> query<span class="op">.</span><span class="fu">Where</span><span class="op">(</span>book <span class="op">=&gt;</span></span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>                EF<span class="op">.</span><span class="fu">Functions</span><span class="op">.</span><span class="fu">Like</span><span class="op">(</span>book<span class="op">.</span><span class="fu">Title</span><span class="op">,</span> pattern<span class="op">)</span></span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>                <span class="op">||</span> EF<span class="op">.</span><span class="fu">Functions</span><span class="op">.</span><span class="fu">Like</span><span class="op">(</span>book<span class="op">.</span><span class="fu">Author</span><span class="op">,</span> pattern<span class="op">));</span></span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Поиск по названию:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?q=core&quot;</span> <span class="dt">\</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<div class="sourceCode" id="cb33"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="ot">[</span></span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;id&quot;</span><span class="fu">:</span> <span class="dv">2</span><span class="fu">,</span></span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;title&quot;</span><span class="fu">:</span> <span class="st">&quot;Entity Framework Core in Action&quot;</span><span class="fu">,</span></span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;author&quot;</span><span class="fu">:</span> <span class="st">&quot;Jon P Smith&quot;</span><span class="fu">,</span></span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;year&quot;</span><span class="fu">:</span> <span class="dv">2021</span><span class="fu">,</span></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;isbn&quot;</span><span class="fu">:</span> <span class="st">&quot;978-1617298363&quot;</span></span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">{</span></span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;id&quot;</span><span class="fu">:</span> <span class="dv">3</span><span class="fu">,</span></span>
+<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;title&quot;</span><span class="fu">:</span> <span class="st">&quot;ASP.NET Core in Action&quot;</span><span class="fu">,</span></span>
+<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;author&quot;</span><span class="fu">:</span> <span class="st">&quot;Andrew Lock&quot;</span><span class="fu">,</span></span>
+<span id="cb33-13"><a href="#cb33-13" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;year&quot;</span><span class="fu">:</span> <span class="dv">2023</span><span class="fu">,</span></span>
+<span id="cb33-14"><a href="#cb33-14" aria-hidden="true" tabindex="-1"></a>        <span class="dt">&quot;isbn&quot;</span><span class="fu">:</span> <span class="st">&quot;978-1633438620&quot;</span></span>
+<span id="cb33-15"><a href="#cb33-15" aria-hidden="true" tabindex="-1"></a>    <span class="fu">}</span></span>
+<span id="cb33-16"><a href="#cb33-16" aria-hidden="true" tabindex="-1"></a><span class="ot">]</span></span></code></pre></div>
+<p>Поиск по автору:</p>
+<div class="sourceCode" id="cb34"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?q=Martin&quot;</span> <span class="dt">\</span></span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-o</span> <span class="st">&#39;&quot;author&quot;:&quot;[^&quot;]*&quot;&#39;</span></span></code></pre></div>
+<pre class="text"><code>&quot;author&quot;:&quot;Martin Kleppmann&quot;
+&quot;author&quot;:&quot;Martin Fowler&quot;</code></pre>
+<p><strong>Проверка.</strong> <code>q=core</code> находит две книги по названию, <code>q=Martin</code> - две по автору, а <code>q=zzz</code> возвращает <code>[]</code>.</p>
+<p><strong>Скриншот.</strong> Не требуется: результаты видны в терминале.</p>
+<p><strong>Если пошло не так.</strong> Если поиск падает с <code>InvalidOperationException</code> о трансляции <code>Like</code>, проверьте <code>using Microsoft.EntityFrameworkCore;</code> и что сравнение идёт через <code>EF.Functions.Like</code>, а не <code>string.Contains</code> в памяти. Если <code>q</code> игнорируется, блок добавлен после <code>return query;</code> - верните его до возврата.</p>
+<h3 id="шаг-6.-добавьте-пагинацию-и-метаданные-ответа">Шаг 6. Добавьте пагинацию и метаданные ответа</h3>
+<p><strong>Зачем.</strong> Отдавать весь список нельзя: с ростом таблицы ответ растёт безгранично. Страница ограничивает размер ответа, а метаданные сообщают клиенту, сколько всего записей и страниц, чтобы он мог нарисовать навигацию. <code>total</code> считается до <code>Skip</code>/<code>Take</code>, иначе он покажет размер страницы, а не выборки.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>BookQuery</code> константы, свойства и в <code>Validate</code> перед <code>return errors;</code> проверки страницы:</p>
+<div class="sourceCode" id="cb36"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">const</span> <span class="dt">int</span> MaxPageSize <span class="op">=</span> <span class="dv">50</span><span class="op">;</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">const</span> <span class="dt">int</span> DefaultPageSize <span class="op">=</span> <span class="dv">10</span><span class="op">;</span></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span><span class="op">?</span> Page <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb36-5"><a href="#cb36-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span><span class="op">?</span> PageSize <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="kw">set</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb36-6"><a href="#cb36-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-7"><a href="#cb36-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> PageNumber <span class="op">=&gt;</span> Page <span class="op">??</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb36-8"><a href="#cb36-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Size <span class="op">=&gt;</span> PageSize <span class="op">??</span> DefaultPageSize<span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb37"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>PageNumber <span class="op">&lt;</span> <span class="dv">1</span><span class="op">)</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;page&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="op">[</span><span class="st">&quot;Номер страницы начинается с 1.&quot;</span><span class="op">];</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>Size <span class="kw">is</span> <span class="op">&lt;</span> <span class="dv">1</span> or <span class="op">&gt;</span> MaxPageSize<span class="op">)</span></span>
+<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>            errors<span class="op">[</span><span class="st">&quot;pageSize&quot;</span><span class="op">]</span> <span class="op">=</span></span>
+<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>                <span class="op">[</span>$<span class="st">&quot;Размер страницы от 1 до {MaxPageSize}.&quot;</span><span class="op">];</span></span></code></pre></div>
+<p>Создайте <code>src/Practice12/Contracts/PagedResult.cs</code>:</p>
+<div class="sourceCode" id="cb38"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice12<span class="op">.</span><span class="fu">Contracts</span><span class="op">;</span></span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> record PagedResult<span class="op">&lt;</span>T<span class="op">&gt;(</span></span>
+<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a>    IReadOnlyList<span class="op">&lt;</span>T<span class="op">&gt;</span> Items<span class="op">,</span></span>
+<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Total<span class="op">,</span></span>
+<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Page<span class="op">,</span></span>
+<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> PageSize<span class="op">,</span></span>
+<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> TotalPages<span class="op">)</span></span>
+<span id="cb38-9"><a href="#cb38-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb38-10"><a href="#cb38-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> PagedResult<span class="op">&lt;</span>T<span class="op">&gt;</span> <span class="fu">Create</span><span class="op">(</span></span>
+<span id="cb38-11"><a href="#cb38-11" aria-hidden="true" tabindex="-1"></a>        IReadOnlyList<span class="op">&lt;</span>T<span class="op">&gt;</span> items<span class="op">,</span> <span class="dt">int</span> total<span class="op">,</span> <span class="dt">int</span> page<span class="op">,</span> <span class="dt">int</span> pageSize<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb38-12"><a href="#cb38-12" aria-hidden="true" tabindex="-1"></a>        <span class="kw">new</span><span class="op">(</span>items<span class="op">,</span> total<span class="op">,</span> page<span class="op">,</span> pageSize<span class="op">,</span></span>
+<span id="cb38-13"><a href="#cb38-13" aria-hidden="true" tabindex="-1"></a>            total <span class="op">==</span> <span class="dv">0</span> <span class="op">?</span> <span class="dv">0</span> <span class="op">:</span> <span class="op">(</span>total <span class="op">+</span> pageSize <span class="op">-</span> <span class="dv">1</span><span class="op">)</span> <span class="op">/</span> pageSize<span class="op">);</span></span>
+<span id="cb38-14"><a href="#cb38-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Приведите обработчик к окончательному виду:</p>
+<div class="sourceCode" id="cb39"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>books<span class="op">.</span><span class="fu">MapGet</span><span class="op">(</span><span class="st">&quot;/&quot;</span><span class="op">,</span> <span class="fu">async</span> <span class="op">([</span>AsParameters<span class="op">]</span> BookQuery filter<span class="op">,</span></span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a>    LibraryContext db<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> errors <span class="op">=</span> filter<span class="op">.</span><span class="fu">Validate</span><span class="op">();</span></span>
+<span id="cb39-5"><a href="#cb39-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span>errors<span class="op">.</span><span class="fu">Count</span> <span class="op">&gt;</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb39-6"><a href="#cb39-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> Results<span class="op">.</span><span class="fu">ValidationProblem</span><span class="op">(</span>errors<span class="op">);</span></span>
+<span id="cb39-7"><a href="#cb39-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-8"><a href="#cb39-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> filtered <span class="op">=</span> db<span class="op">.</span><span class="fu">Books</span><span class="op">.</span><span class="fu">ApplyFilters</span><span class="op">(</span>filter<span class="op">);</span></span>
+<span id="cb39-9"><a href="#cb39-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> total <span class="op">=</span> await filtered<span class="op">.</span><span class="fu">CountAsync</span><span class="op">();</span></span>
+<span id="cb39-10"><a href="#cb39-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> page <span class="op">=</span> await filtered</span>
+<span id="cb39-11"><a href="#cb39-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ApplySort</span><span class="op">(</span>filter<span class="op">.</span><span class="fu">SortField</span><span class="op">,</span> filter<span class="op">.</span><span class="fu">Descending</span><span class="op">)</span></span>
+<span id="cb39-12"><a href="#cb39-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">Skip</span><span class="op">((</span>filter<span class="op">.</span><span class="fu">PageNumber</span> <span class="op">-</span> <span class="dv">1</span><span class="op">)</span> <span class="op">*</span> filter<span class="op">.</span><span class="fu">Size</span><span class="op">)</span></span>
+<span id="cb39-13"><a href="#cb39-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">Take</span><span class="op">(</span>filter<span class="op">.</span><span class="fu">Size</span><span class="op">)</span></span>
+<span id="cb39-14"><a href="#cb39-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">ToListAsync</span><span class="op">();</span></span>
+<span id="cb39-15"><a href="#cb39-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb39-16"><a href="#cb39-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> Results<span class="op">.</span><span class="fu">Ok</span><span class="op">(</span>PagedResult<span class="op">&lt;</span>BookDto<span class="op">&gt;.</span><span class="fu">Create</span><span class="op">(</span></span>
+<span id="cb39-17"><a href="#cb39-17" aria-hidden="true" tabindex="-1"></a>        page<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>ToDto<span class="op">).</span><span class="fu">ToList</span><span class="op">(),</span></span>
+<span id="cb39-18"><a href="#cb39-18" aria-hidden="true" tabindex="-1"></a>        total<span class="op">,</span> filter<span class="op">.</span><span class="fu">PageNumber</span><span class="op">,</span> filter<span class="op">.</span><span class="fu">Size</span><span class="op">));</span></span>
+<span id="cb39-19"><a href="#cb39-19" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Вторая страница по три книги:</p>
+<div class="sourceCode" id="cb40"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?page=2&amp;pageSize=3&quot;</span> <span class="dt">\</span></span>
+<span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<div class="sourceCode" id="cb41"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;items&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;id&quot;</span><span class="fu">:</span> <span class="dv">4</span><span class="fu">,</span></span>
+<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;title&quot;</span><span class="fu">:</span> <span class="st">&quot;C# in Depth&quot;</span><span class="fu">,</span></span>
+<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;author&quot;</span><span class="fu">:</span> <span class="st">&quot;Jon Skeet&quot;</span><span class="fu">,</span></span>
+<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;year&quot;</span><span class="fu">:</span> <span class="dv">2019</span><span class="fu">,</span></span>
+<span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;isbn&quot;</span><span class="fu">:</span> <span class="st">&quot;978-1617294532&quot;</span></span>
+<span id="cb41-9"><a href="#cb41-9" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb41-10"><a href="#cb41-10" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
+<span id="cb41-11"><a href="#cb41-11" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;id&quot;</span><span class="fu">:</span> <span class="dv">5</span><span class="fu">,</span></span>
+<span id="cb41-12"><a href="#cb41-12" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;title&quot;</span><span class="fu">:</span> <span class="st">&quot;Pro .NET Memory Management&quot;</span><span class="fu">,</span></span>
+<span id="cb41-13"><a href="#cb41-13" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;author&quot;</span><span class="fu">:</span> <span class="st">&quot;Konrad Kokosa&quot;</span><span class="fu">,</span></span>
+<span id="cb41-14"><a href="#cb41-14" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;year&quot;</span><span class="fu">:</span> <span class="dv">2018</span><span class="fu">,</span></span>
+<span id="cb41-15"><a href="#cb41-15" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;isbn&quot;</span><span class="fu">:</span> <span class="st">&quot;978-1484240267&quot;</span></span>
+<span id="cb41-16"><a href="#cb41-16" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span><span class="ot">,</span></span>
+<span id="cb41-17"><a href="#cb41-17" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
+<span id="cb41-18"><a href="#cb41-18" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;id&quot;</span><span class="fu">:</span> <span class="dv">6</span><span class="fu">,</span></span>
+<span id="cb41-19"><a href="#cb41-19" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;title&quot;</span><span class="fu">:</span> <span class="st">&quot;Dependency Injection Principles, Practices, and Patterns&quot;</span><span class="fu">,</span></span>
+<span id="cb41-20"><a href="#cb41-20" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;author&quot;</span><span class="fu">:</span> <span class="st">&quot;Mark Seemann&quot;</span><span class="fu">,</span></span>
+<span id="cb41-21"><a href="#cb41-21" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;year&quot;</span><span class="fu">:</span> <span class="dv">2019</span><span class="fu">,</span></span>
+<span id="cb41-22"><a href="#cb41-22" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;isbn&quot;</span><span class="fu">:</span> <span class="st">&quot;978-1617294730&quot;</span></span>
+<span id="cb41-23"><a href="#cb41-23" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span></span>
+<span id="cb41-24"><a href="#cb41-24" aria-hidden="true" tabindex="-1"></a>    <span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb41-25"><a href="#cb41-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total&quot;</span><span class="fu">:</span> <span class="dv">10</span><span class="fu">,</span></span>
+<span id="cb41-26"><a href="#cb41-26" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;page&quot;</span><span class="fu">:</span> <span class="dv">2</span><span class="fu">,</span></span>
+<span id="cb41-27"><a href="#cb41-27" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pageSize&quot;</span><span class="fu">:</span> <span class="dv">3</span><span class="fu">,</span></span>
+<span id="cb41-28"><a href="#cb41-28" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;totalPages&quot;</span><span class="fu">:</span> <span class="dv">4</span></span>
+<span id="cb41-29"><a href="#cb41-29" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p><strong>Проверка.</strong> В ответе три элемента с <code>id</code> 4-6, <code>total</code> равен 10, <code>totalPages</code> - 4. Запрос <code>?pageSize=100</code> возвращает 400 с ключом <code>pageSize</code>, <code>?page=0</code> - 400 с ключом <code>page</code>.</p>
+<p><strong>Скриншот.</strong> Сортировка по названию с размером страницы 3:</p>
+<figure>
+<img src="assets/screenshots/4-p12/step06-sort.png" alt="Первые три книги после сортировки по названию" />
+<figcaption aria-hidden="true">Первые три книги после сортировки по названию</figcaption>
+</figure>
+<p>Вторая страница списка с метаданными:</p>
+<figure>
+<img src="assets/screenshots/4-p12/step06-page.png" alt="Вторая страница по три книги с метаданными" />
+<figcaption aria-hidden="true">Вторая страница по три книги с метаданными</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Если <code>total</code> равен числу элементов на странице, <code>CountAsync</code> вызван после <code>Skip</code>/<code>Take</code> - считайте до пагинации. Если <code>?pageSize=3</code> игнорируется, проверьте, что <code>Size</code> читает <code>PageSize</code>, а не константу. Если <code>[AsParameters]</code> снова требует параметр, убедитесь, что <code>Page</code> и <code>PageSize</code> nullable.</p>
+<h3 id="шаг-7.-проверьте-комбинации-параметров-и-крайние-случаи">Шаг 7. Проверьте комбинации параметров и крайние случаи</h3>
+<p><strong>Зачем.</strong> По отдельности параметры работают, но клиент присылает их вместе. Надо убедиться, что фильтр сужает <code>total</code>, сортировка применяется до страницы, а страница за пределами диапазона не превращается в ошибку.</p>
+<p><strong>Выполните.</strong> Выполните при запущенном приложении серию запросов.</p>
+<p><strong>Ожидаемый вывод.</strong> Для каждого запроса ниже приведён фактический ответ; сравните его с текстом.</p>
+<p>Комбинация всех параметров:</p>
+<div class="sourceCode" id="cb42"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a><span class="va">base</span><span class="op">=</span><span class="st">&quot;http://localhost:5000/api/books&quot;</span></span>
+<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;</span><span class="va">$base</span><span class="st">?q=core&amp;orderBy=year&amp;desc=true&amp;page=1&amp;pageSize=1&quot;</span> <span class="dt">\</span></span>
+<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<div class="sourceCode" id="cb43"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;items&quot;</span><span class="fu">:</span> <span class="ot">[</span></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a>        <span class="fu">{</span></span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;id&quot;</span><span class="fu">:</span> <span class="dv">3</span><span class="fu">,</span></span>
+<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;title&quot;</span><span class="fu">:</span> <span class="st">&quot;ASP.NET Core in Action&quot;</span><span class="fu">,</span></span>
+<span id="cb43-6"><a href="#cb43-6" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;author&quot;</span><span class="fu">:</span> <span class="st">&quot;Andrew Lock&quot;</span><span class="fu">,</span></span>
+<span id="cb43-7"><a href="#cb43-7" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;year&quot;</span><span class="fu">:</span> <span class="dv">2023</span><span class="fu">,</span></span>
+<span id="cb43-8"><a href="#cb43-8" aria-hidden="true" tabindex="-1"></a>            <span class="dt">&quot;isbn&quot;</span><span class="fu">:</span> <span class="st">&quot;978-1633438620&quot;</span></span>
+<span id="cb43-9"><a href="#cb43-9" aria-hidden="true" tabindex="-1"></a>        <span class="fu">}</span></span>
+<span id="cb43-10"><a href="#cb43-10" aria-hidden="true" tabindex="-1"></a>    <span class="ot">]</span><span class="fu">,</span></span>
+<span id="cb43-11"><a href="#cb43-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total&quot;</span><span class="fu">:</span> <span class="dv">2</span><span class="fu">,</span></span>
+<span id="cb43-12"><a href="#cb43-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;page&quot;</span><span class="fu">:</span> <span class="dv">1</span><span class="fu">,</span></span>
+<span id="cb43-13"><a href="#cb43-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pageSize&quot;</span><span class="fu">:</span> <span class="dv">1</span><span class="fu">,</span></span>
+<span id="cb43-14"><a href="#cb43-14" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;totalPages&quot;</span><span class="fu">:</span> <span class="dv">2</span></span>
+<span id="cb43-15"><a href="#cb43-15" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>Страница за пределами:</p>
+<div class="sourceCode" id="cb44"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?page=99&quot;</span> <span class="dt">\</span></span>
+<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<div class="sourceCode" id="cb45"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;items&quot;</span><span class="fu">:</span> <span class="ot">[]</span><span class="fu">,</span></span>
+<span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total&quot;</span><span class="fu">:</span> <span class="dv">10</span><span class="fu">,</span></span>
+<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;page&quot;</span><span class="fu">:</span> <span class="dv">99</span><span class="fu">,</span></span>
+<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pageSize&quot;</span><span class="fu">:</span> <span class="dv">10</span><span class="fu">,</span></span>
+<span id="cb45-6"><a href="#cb45-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;totalPages&quot;</span><span class="fu">:</span> <span class="dv">1</span></span>
+<span id="cb45-7"><a href="#cb45-7" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>Пустая выборка:</p>
+<div class="sourceCode" id="cb46"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="st">&quot;http://localhost:5000/api/books?author=Nobody&quot;</span> <span class="dt">\</span></span>
+<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">|</span> <span class="ex">python3</span> <span class="at">-m</span> json.tool</span></code></pre></div>
+<div class="sourceCode" id="cb47"><pre class="sourceCode json"><code class="sourceCode json"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a><span class="fu">{</span></span>
+<span id="cb47-2"><a href="#cb47-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;items&quot;</span><span class="fu">:</span> <span class="ot">[]</span><span class="fu">,</span></span>
+<span id="cb47-3"><a href="#cb47-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;total&quot;</span><span class="fu">:</span> <span class="dv">0</span><span class="fu">,</span></span>
+<span id="cb47-4"><a href="#cb47-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;page&quot;</span><span class="fu">:</span> <span class="dv">1</span><span class="fu">,</span></span>
+<span id="cb47-5"><a href="#cb47-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;pageSize&quot;</span><span class="fu">:</span> <span class="dv">10</span><span class="fu">,</span></span>
+<span id="cb47-6"><a href="#cb47-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;totalPages&quot;</span><span class="fu">:</span> <span class="dv">0</span></span>
+<span id="cb47-7"><a href="#cb47-7" aria-hidden="true" tabindex="-1"></a><span class="fu">}</span></span></code></pre></div>
+<p>Некорректные значения:</p>
+<div class="sourceCode" id="cb48"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb48-2"><a href="#cb48-2" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;http://localhost:5000/api/books?pageSize=100&quot;</span></span>
+<span id="cb48-3"><a href="#cb48-3" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-o</span> /dev/null <span class="at">-w</span> <span class="st">&quot;%{http_code}\n&quot;</span> <span class="dt">\</span></span>
+<span id="cb48-4"><a href="#cb48-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;http://localhost:5000/api/books?page=abc&quot;</span></span></code></pre></div>
+<pre class="text"><code>400
+400</code></pre>
+<p><strong>Проверка.</strong> В комбинированном запросе <code>total</code> равен 2, а не 10: фильтр применён до подсчёта. На <code>page=99</code> приходит 200 с пустым <code>items</code> и прежним <code>total</code>. На <code>author=Nobody</code> - <code>totalPages</code> 0. Оба некорректных значения дают 400; <code>page=abc</code> отклоняет привязка параметров ещё до <code>Validate</code>.</p>
+<p><strong>Скриншот.</strong> Не требуется: все ответы - короткий JSON в терминале.</p>
+<p><strong>Если пошло не так.</strong> Если <code>page=abc</code> возвращает 500, значит привязка выполняется вручную через <code>int.Parse</code>. Если <code>total</code> в комбинированном запросе равен 10, <code>CountAsync</code> вызван до <code>ApplyFilters</code>. Если <code>page=99</code> возвращает 404, обработчик проверяет страницу и возвращает <code>NotFound</code> - это противоречит контракту: коллекция существует, страница просто пуста.</p>
+<h3 id="шаг-8.-напишите-интеграционные-тесты">Шаг 8. Напишите интеграционные тесты</h3>
+<p><strong>Зачем.</strong> Тесты фиксируют контракт: параметры, порядок, метаданные и коды ошибок. Через <code>WebApplicationFactory</code> они проходят весь конвейер, а SQLite в памяти делает их детерминированными: без сети и запущенного сервера.</p>
+<p><strong>Выполните.</strong> В <code>tests/Practice12.Tests/BooksApiTests.cs</code> замените старый тест списка (он ожидал массив из трёх книг) на проверку страницы по умолчанию и добавьте helper:</p>
+<div class="sourceCode" id="cb50"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> async Task<span class="op">&lt;</span>PagedResult<span class="op">&lt;</span>BookDto<span class="op">&gt;&gt;</span> <span class="fu">GetPage</span><span class="op">(</span></span>
+<span id="cb50-2"><a href="#cb50-2" aria-hidden="true" tabindex="-1"></a>        HttpClient client<span class="op">,</span> <span class="dt">string</span> url<span class="op">)</span></span>
+<span id="cb50-3"><a href="#cb50-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb50-4"><a href="#cb50-4" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> page <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetFromJsonAsync</span><span class="op">&lt;</span>PagedResult<span class="op">&lt;</span>BookDto<span class="op">&gt;&gt;(</span>url<span class="op">);</span></span>
+<span id="cb50-5"><a href="#cb50-5" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">NotNull</span><span class="op">(</span>page<span class="op">);</span></span>
+<span id="cb50-6"><a href="#cb50-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> page<span class="op">;</span></span>
+<span id="cb50-7"><a href="#cb50-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb50-8"><a href="#cb50-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-9"><a href="#cb50-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb50-10"><a href="#cb50-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">GetBooks_Default_ReturnsFirstPageById</span><span class="op">()</span></span>
+<span id="cb50-11"><a href="#cb50-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb50-12"><a href="#cb50-12" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb50-13"><a href="#cb50-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-14"><a href="#cb50-14" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> page <span class="op">=</span> await <span class="fu">GetPage</span><span class="op">(</span>client<span class="op">,</span> <span class="st">&quot;/api/books&quot;</span><span class="op">);</span></span>
+<span id="cb50-15"><a href="#cb50-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-16"><a href="#cb50-16" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">10</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Total</span><span class="op">);</span></span>
+<span id="cb50-17"><a href="#cb50-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Page</span><span class="op">);</span></span>
+<span id="cb50-18"><a href="#cb50-18" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">10</span><span class="op">,</span> page<span class="op">.</span><span class="fu">PageSize</span><span class="op">);</span></span>
+<span id="cb50-19"><a href="#cb50-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> page<span class="op">.</span><span class="fu">TotalPages</span><span class="op">);</span></span>
+<span id="cb50-20"><a href="#cb50-20" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">10</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Items</span><span class="op">.</span><span class="fu">Count</span><span class="op">);</span></span>
+<span id="cb50-21"><a href="#cb50-21" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Items</span><span class="op">[</span><span class="dv">0</span><span class="op">].</span><span class="fu">Id</span><span class="op">);</span></span>
+<span id="cb50-22"><a href="#cb50-22" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">10</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Items</span><span class="op">[^</span><span class="dv">1</span><span class="op">].</span><span class="fu">Id</span><span class="op">);</span></span>
+<span id="cb50-23"><a href="#cb50-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div>
+<p>В тесте создания книги ожидаемый адрес теперь <code>/api/books/11</code>, а не <code>/api/books/4</code>: начальных книг стало десять.</p>
+<p>Добавьте остальные тесты запроса. Три примера показывают три типичных проверки - порядок, фильтр и ошибку:</p>
+<div class="sourceCode" id="cb51"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb51-2"><a href="#cb51-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">GetBooks_OrderByTitle_SortsAscending</span><span class="op">()</span></span>
+<span id="cb51-3"><a href="#cb51-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb51-4"><a href="#cb51-4" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb51-5"><a href="#cb51-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-6"><a href="#cb51-6" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> page <span class="op">=</span> await <span class="fu">GetPage</span><span class="op">(</span>client<span class="op">,</span> <span class="st">&quot;/api/books?orderBy=title&quot;</span><span class="op">);</span></span>
+<span id="cb51-7"><a href="#cb51-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-8"><a href="#cb51-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;ASP.NET Core in Action&quot;</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Items</span><span class="op">[</span><span class="dv">0</span><span class="op">].</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb51-9"><a href="#cb51-9" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb51-10"><a href="#cb51-10" aria-hidden="true" tabindex="-1"></a>            page<span class="op">.</span><span class="fu">Items</span><span class="op">.</span><span class="fu">Select</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">).</span><span class="fu">Order</span><span class="op">(),</span></span>
+<span id="cb51-11"><a href="#cb51-11" aria-hidden="true" tabindex="-1"></a>            page<span class="op">.</span><span class="fu">Items</span><span class="op">.</span><span class="fu">Select</span><span class="op">(</span>book <span class="op">=&gt;</span> book<span class="op">.</span><span class="fu">Title</span><span class="op">));</span></span>
+<span id="cb51-12"><a href="#cb51-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb51-13"><a href="#cb51-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-14"><a href="#cb51-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb51-15"><a href="#cb51-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">GetBooks_FilterByAuthor_IgnoresCase</span><span class="op">()</span></span>
+<span id="cb51-16"><a href="#cb51-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb51-17"><a href="#cb51-17" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb51-18"><a href="#cb51-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-19"><a href="#cb51-19" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> page <span class="op">=</span> await <span class="fu">GetPage</span><span class="op">(</span></span>
+<span id="cb51-20"><a href="#cb51-20" aria-hidden="true" tabindex="-1"></a>            client<span class="op">,</span> <span class="st">&quot;/api/books?author=jon%20skeet&quot;</span><span class="op">);</span></span>
+<span id="cb51-21"><a href="#cb51-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-22"><a href="#cb51-22" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Total</span><span class="op">);</span></span>
+<span id="cb51-23"><a href="#cb51-23" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;C# in Depth&quot;</span><span class="op">,</span> page<span class="op">.</span><span class="fu">Items</span><span class="op">[</span><span class="dv">0</span><span class="op">].</span><span class="fu">Title</span><span class="op">);</span></span>
+<span id="cb51-24"><a href="#cb51-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb51-25"><a href="#cb51-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-26"><a href="#cb51-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb51-27"><a href="#cb51-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> async Task <span class="fu">GetBooks_UnknownOrderBy_Returns400</span><span class="op">()</span></span>
+<span id="cb51-28"><a href="#cb51-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb51-29"><a href="#cb51-29" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> client <span class="op">=</span> _factory<span class="op">.</span><span class="fu">CreateSeededClient</span><span class="op">();</span></span>
+<span id="cb51-30"><a href="#cb51-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-31"><a href="#cb51-31" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> response <span class="op">=</span> await client<span class="op">.</span><span class="fu">GetAsync</span><span class="op">(</span><span class="st">&quot;/api/books?orderBy=price&quot;</span><span class="op">);</span></span>
+<span id="cb51-32"><a href="#cb51-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-33"><a href="#cb51-33" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>HttpStatusCode<span class="op">.</span><span class="fu">BadRequest</span><span class="op">,</span> response<span class="op">.</span><span class="fu">StatusCode</span><span class="op">);</span></span>
+<span id="cb51-34"><a href="#cb51-34" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> problem <span class="op">=</span> await response<span class="op">.</span><span class="fu">Content</span></span>
+<span id="cb51-35"><a href="#cb51-35" aria-hidden="true" tabindex="-1"></a>            <span class="op">.</span><span class="fu">ReadFromJsonAsync</span><span class="op">&lt;</span>JsonObject<span class="op">&gt;();</span></span>
+<span id="cb51-36"><a href="#cb51-36" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>problem<span class="op">![</span><span class="st">&quot;errors&quot;</span><span class="op">]!.</span><span class="fu">AsObject</span><span class="op">().</span><span class="fu">ContainsKey</span><span class="op">(</span><span class="st">&quot;orderBy&quot;</span><span class="op">));</span></span>
+<span id="cb51-37"><a href="#cb51-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div>
+<p>Остальные тесты пишутся по тому же образцу; имя и проверяемое поведение обязательны:</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Тест</th>
+<th>Что проверяет</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>GetBooks_OrderByYearDesc_UsesThenById</code></td>
+<td>2023 первая, у книг 2019 года сначала <code>id</code> 4, потом 6</td>
+</tr>
+<tr class="even">
+<td><code>GetBooks_FilterByYearRange_ReturnsInRange</code></td>
+<td><code>yearFrom=2017&amp;yearTo=2019</code>: 5 книг, все годы в диапазоне</td>
+</tr>
+<tr class="odd">
+<td><code>GetBooks_SearchByTitle_ReturnsMatches</code></td>
+<td><code>q=core</code>: 2 книги, в названии есть <code>Core</code></td>
+</tr>
+<tr class="even">
+<td><code>GetBooks_SearchByAuthor_ReturnsMatches</code></td>
+<td><code>q=Martin</code>: 2 книги, автор начинается с <code>Martin</code></td>
+</tr>
+<tr class="odd">
+<td><code>GetBooks_SecondPage_ReturnsNextSlice</code></td>
+<td><code>page=2&amp;pageSize=3</code>: <code>id</code> 4-6, <code>totalPages</code> 4</td>
+</tr>
+<tr class="even">
+<td><code>GetBooks_PageBeyondTotal_ReturnsEmptyItems</code></td>
+<td><code>page=99</code>: пустые <code>items</code>, <code>total</code> 10, <code>totalPages</code> 1</td>
+</tr>
+<tr class="odd">
+<td><code>GetBooks_CombinedParameters_AppliesAll</code></td>
+<td><code>q=core&amp;orderBy=year&amp;desc=true&amp;page=1&amp;pageSize=1</code>: одна книга 2023</td>
+</tr>
+<tr class="even">
+<td><code>GetBooks_EmptyResult_ReturnsZeroTotalPages</code></td>
+<td><code>author=Nobody</code>: <code>total</code> 0, <code>totalPages</code> 0</td>
+</tr>
+<tr class="odd">
+<td><code>GetBooks_InvalidPageSize_Returns400</code></td>
+<td><code>pageSize=100</code>: 400, ключ <code>pageSize</code></td>
+</tr>
+<tr class="even">
+<td><code>GetBooks_PageZero_Returns400</code></td>
+<td><code>page=0</code>: 400</td>
+</tr>
+<tr class="odd">
+<td><code>GetBooks_YearFromAfterYearTo_Returns400</code></td>
+<td><code>yearFrom=2020&amp;yearTo=2010</code>: 400, ключ <code>yearTo</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Ожидаемый вывод.</strong></p>
+<div class="sourceCode" id="cb52"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test solutions/practice-12/Practice12.slnx <span class="at">--nologo</span></span></code></pre></div>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    24, Skipped:     0, Total:    24</code></pre>
+<p><strong>Проверка.</strong> Команда завершается с кодом 0: 15 тестов запроса и 9 тестов CRUD из практики 11. Отдельная группа:</p>
+<div class="sourceCode" id="cb54"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test solutions/practice-12/Practice12.slnx <span class="dt">\</span></span>
+<span id="cb54-2"><a href="#cb54-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--filter</span> <span class="st">&quot;FullyQualifiedName~GetBooks&quot;</span></span></code></pre></div>
+<p>проходит 15 тестов.</p>
+<p><strong>Скриншот.</strong> Итоговый прогон тестов:</p>
+<figure>
+<img src="assets/screenshots/4-p12/step08-tests.png" alt="Прогон 24 интеграционных тестов" />
+<figcaption aria-hidden="true">Прогон 24 интеграционных тестов</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Если тест списка падает при десериализации, проверьте, что <code>PagedResult</code> и <code>BookDto</code> находятся в одном пространстве имён <code>Practice12.Contracts</code> и что тестовый проект ссылается на <code>Practice12</code>. Если <code>CreateBook_Valid_Returns201AndLocation</code> ожидает <code>/api/books/4</code>, обновите ожидание до <code>/api/books/11</code>. Если тесты мешают друг другу, убедитесь, что каждый вызывает <code>CreateSeededClient</code> с <code>EnsureDeleted</code> и <code>EnsureCreated</code>.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Вариант выбирается по номеру бригады: <code>вариант = ((номер бригады - 1) mod 15) + 1</code>. Если номер бригады неизвестен или работу выполняет один студент, возьмите <code>((номер в журнале - 1) mod 15) + 1</code>: номера 1-15 дают сам номер, 16 - вариант 1, 17 - вариант 2 и так далее.</p>
+<p>Каждый вариант развивает один аспект запроса. Общая часть (шаги 1-8) выполняется по тексту; критерий приёмки - конкретная команда или имя теста. Команды <code>curl</code> выполняются при запущенном приложении на <code>http://localhost:5000</code> и свежей базе с десятью книгами.</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Вариант</th>
+<th>Что изменить</th>
+<th>Критерий приёмки</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>Добавьте фильтр по префиксу ISBN <code>?isbn=978-161</code></td>
+<td>Тест <code>GetBooks_FilterByIsbnPrefix_ReturnsThree</code> зелёный: подходят книги с <code>id</code> 2, 4 и 6</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>Добавьте сортировку <code>orderBy=isbn</code>, пустой ISBN - в конце</td>
+<td>Тест <code>GetBooks_OrderByIsbn_NullIsLast</code> зелёный</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>Добавьте сортировку <code>orderBy=addedAt</code></td>
+<td>Тест <code>GetBooks_OrderByAddedAt_ReturnsOldestFirst</code> зелёный: первая книга - <code>CLR via C#</code></td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>Ограничьте поиск <code>q</code> только названием</td>
+<td>Тест <code>GetBooks_SearchByAuthor_ReturnsEmpty</code> зелёный при <code>q=Martin</code>, а <code>q=core</code> по-прежнему даёт 2 книги</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>Уменьшите максимальный <code>pageSize</code> до 20</td>
+<td>Тест <code>GetBooks_PageSizeAbove20_Returns400</code> зелёный, <code>pageSize=20</code> работает</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>Добавьте заголовок <code>X-Total-Count</code> к ответу списка</td>
+<td><code>curl -s -D - -o /dev/null "http://localhost:5000/api/books?author=Jon%20Skeet"</code> содержит <code>X-Total-Count: 1</code></td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>Добавьте <code>?all=true</code> - вернуть все записи без пагинации</td>
+<td><code>curl -s "http://localhost:5000/api/books?all=true" \| grep -o '"id"' \| wc -l</code> печатает <code>10</code></td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>Сделайте вторичную сортировку по убыванию <code>id</code></td>
+<td>Тест <code>GetBooks_OrderByYearDesc_SecondaryIdDesc</code> зелёный: у книг 2019 года сначала <code>id</code> 6, потом 4</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>Добавьте в метаданные <code>hasNext</code> и <code>hasPrevious</code></td>
+<td>Тест <code>GetBooks_SecondPage_HasPreviousAndNext</code> зелёный: на странице 2 из 4 оба поля <code>true</code></td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>Нормализуйте <code>orderBy</code>: пробелы и регистр не важны</td>
+<td><code>curl -s "http://localhost:5000/api/books?orderBy=%20TITLE%20"</code> возвращает 200 и книги по названию</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>Добавьте фильтр по списку лет <code>?years=2018,2019</code></td>
+<td>Тест <code>GetBooks_FilterByYears_ReturnsFour</code> зелёный</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>Пустой <code>q</code> не должен фильтровать</td>
+<td>Тест <code>GetBooks_BlankSearch_ReturnsAll</code> зелёный: <code>?q=</code> даёт <code>total</code> 10</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>Учтите фильтры в <code>total</code> при поиске по автору</td>
+<td>Тест <code>GetBooks_FilteredTotal_CountsFilteredRows</code> зелёный: <code>author=Martin</code> даёт <code>total</code> 2</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>На странице за пределами сохраняйте <code>totalPages</code> выборки</td>
+<td>Тест <code>GetBooks_PageBeyondTotal_KeepsTotalPages</code> зелёный: <code>page=99&amp;pageSize=3</code> даёт <code>totalPages</code> 4</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>Ограничьте длину <code>q</code> 50 символами</td>
+<td>Тест <code>GetBooks_TooLongSearch_Returns400</code> зелёный: <code>q</code> из 51 символа даёт 400</td>
+</tr>
+</tbody>
+</table>
+<p>Примечания:</p>
+<ul>
+<li>Варианты 1-5, 9, 11-14 добавляют поведение и не ломают базовые тесты.</li>
+<li>Варианты 6-8 и 10 меняют ответ, на который опирается базовый тест: обновите его ожидание, иначе <code>dotnet test</code> покраснеет.</li>
+<li>Если вариант меняет модель ответа (<code>PagedResult</code>), правьте и <code>PagedResult</code>, и helper <code>GetPage</code> в тестах.</li>
+<li>Критерий с <code>curl</code> предполагает запущенное приложение и базу с десятью книгами. Если вы создавали и удаляли книги, пересоздайте базу: удалите <code>library.db</code> и выполните <code>dotnet ef database update --project src/Practice12</code>.</li>
+</ul>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Решение <code>Practice12</code> собирается, проекты и пространства имён переименованы</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Начальные данные: 10 книг, миграция применена</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Query-параметры прочитаны через <code>BookQuery</code> и <code>[AsParameters]</code></td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Сортировка по whitelist, <code>ThenBy</code>, неизвестное поле - 400</td>
+<td>15</td>
+</tr>
+<tr class="odd">
+<td>Фильтрация по <code>author</code>, <code>year</code>, <code>yearFrom</code>, <code>yearTo</code>, проверка диапазона</td>
+<td>15</td>
+</tr>
+<tr class="even">
+<td>Поиск <code>q</code> по названию и автору</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Пагинация <code>page</code>/<code>pageSize</code> с проверкой границ</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Метаданные <code>items</code>, <code>total</code>, <code>page</code>, <code>pageSize</code>, <code>totalPages</code></td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Крайние случаи: пустой результат, страница за пределами</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Интеграционные тесты на всё, 24 теста зелёные</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Отчёт по варианту и ответы на контрольные вопросы</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td><strong>Итого</strong></td>
+<td><strong>100</strong></td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li><p><strong>Зачем проверять <code>orderBy</code> по whitelist, а не подставлять строку клиента в <code>OrderBy</code>?</strong> <strong>Ответ.</strong> Имя поля из запроса - недоверенный ввод. Подстановка строки в дерево выражений позволяет сортировать по служебным полям, а неизвестное поле приводит к исключению и коду 500 вместо понятного 400. Whitelist оставляет клиенту только разрешённые варианты и делает поведение предсказуемым.</p></li>
+<li><p><strong>Почему <code>CountAsync</code> вызывается до <code>Skip</code> и <code>Take</code>?</strong> <strong>Ответ.</strong> <code>total</code> - это размер всей выборки после фильтров, а не размер страницы. Если посчитать после <code>Skip</code>/<code>Take</code>, в <code>total</code> попадёт число элементов на странице, и <code>totalPages</code> будет неверным.</p></li>
+<li><p><strong>Что вернуть, если <code>page</code> больше числа страниц?</strong> <strong>Ответ.</strong> 200 с пустым <code>items</code>, исходными <code>total</code> и <code>totalPages</code>. Коллекция существует, страница просто пуста. 404 означал бы, что ресурса нет, и клиент не смог бы отличить неверную страницу от удалённого ресурса.</p></li>
+<li><p><strong>Зачем <code>[AsParameters]</code>, если можно перечислить параметры в обработчике?</strong> <strong>Ответ.</strong> <code>[AsParameters]</code> собирает query-параметры в один класс: обработчик не разрастается на десять аргументов, а контракт, валидация и значения по умолчанию живут в одном месте. Свойства привязываются по имени к параметрам строки запроса.</p></li>
+<li><p><strong>Почему <code>pageSize</code> ограничен сверху?</strong> <strong>Ответ.</strong> Размер страницы задаёт клиент, и без предела <code>pageSize=100000</code> вернёт почти всю таблицу: это трата памяти, времени и канала. Ограничение превращает запрос в предсказуемую нагрузку и защищает сервер от случайного и злонамеренного исчерпания ресурсов.</p></li>
+<li><p><strong>Почему фильтры и сортировку применяют к <code>IQueryable</code> до <code>ToListAsync</code>?</strong> <strong>Ответ.</strong> <code>IQueryable</code> хранит описание запроса, и EF Core переводит его в один SQL-запрос. Если материализовать список раньше, <code>WHERE</code> и <code>ORDER BY</code> выполнятся в памяти C#: из базы приедут все строки, а фильтрация перестанет использовать индексы.</p></li>
+<li><p><strong>Почему каждый тест создаёт свежую базу через <code>EnsureDeleted</code> и <code>EnsureCreated</code>?</strong> <strong>Ответ.</strong> Тесты делят одну фабрику и одно соединение SQLite в памяти. Без пересоздания изменения одного теста (созданная или удалённая книга) влияли бы на ожидания другого, и результат зависел бы от порядка запуска. Свежая база с начальными данными делает каждый тест независимым и воспроизводимым.</p></li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Решение лежит в <code>solutions/practice-12</code>, проекты - в <code>src/Practice12</code> и <code>tests/Practice12.Tests</code>.</li>
+<li>Файлы <code>library.db</code>, <code>library.db-shm</code>, <code>library.db-wal</code> и каталоги <code>bin</code>, <code>obj</code> не коммитятся.</li>
+<li>Тесты детерминированные: используют SQLite в памяти, не ходят в сеть и не требуют запущенного приложения.</li>
+<li>Имена query-параметров и поля ответа заданы контрактами <code>BookQuery</code> и <code>PagedResult</code>, а не рассыпаны строками по обработчику.</li>
+<li>Отчёт по варианту содержит номер варианта, команду проверки и её вывод.</li>
+<li>Строки кода не длиннее 80 символов, как и в остальных материалах курса.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li><code>course/chapter-04/practice-11.md</code> - практика «Разработка REST API»: Minimal API, EF Core, DTO и интеграционные тесты.</li>
+<li><code>course/chapter-04/lecture-05.md</code> - лекция «Entity Framework Core. ORM для C#»: <code>DbContext</code>, LINQ-запросы и их трансляция в SQL.</li>
+<li><a href="https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis" class="uri">https://learn.microsoft.com/aspnet/core/fundamentals/minimal-apis</a> - Minimal API, включая привязку параметров и <code>[AsParameters]</code>.</li>
+<li><a href="https://learn.microsoft.com/ef/core/querying/" class="uri">https://learn.microsoft.com/ef/core/querying/</a> - запросы EF Core: фильтрация, сортировка, пагинация.</li>
+<li><a href="https://learn.microsoft.com/aspnet/core/test/integration-tests" class="uri">https://learn.microsoft.com/aspnet/core/test/integration-tests</a> - интеграционные тесты с <code>WebApplicationFactory</code>.</li>
+<li><a href="https://learn.microsoft.com/aspnet/core/fundamentals/openapi/" class="uri">https://learn.microsoft.com/aspnet/core/fundamentals/openapi/</a> - OpenAPI в ASP.NET Core.</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

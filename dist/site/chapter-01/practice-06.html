@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Создание и управление потоками</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-11.-создание-и-управление-потоками">Практическая работа 11. Создание и управление потоками</h1>
+<p><strong>Тема:</strong> потоки и их жизненный цикл, состояния потока, фоновые потоки, гонки данных, синхронизация через <code>Interlocked</code>, <code>lock</code>, <code>Monitor</code> и <code>Mutex</code>, пул потоков и задачи <code>Task</code>.</p>
+<p><strong>Аудитория:</strong> студенты группы ИБ-243, специальность 09.02.07 «Информационные системы и программирование».</p>
+<p><strong>Время:</strong> 2 часа.</p>
+<p><strong>Пререквизиты:</strong> лекция «Процессы и потоки» (<code>course/chapter-03/lecture-04.md</code>).</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Собрать консольное приложение и проект тестов, в которых вы создаёте потоки вручную, наблюдаете их состояния, воспроизводите гонку данных и устраняете её разными средствами синхронизации, а затем переносите работу в пул потоков. Работа формирует ПК 1.3 «Выполнять отладку программных модулей с использованием специализированных программных средств» и ОК 07 «Содействовать сохранению окружающей среды, ресурсосбережению, применять знания об изменении климата, принципы бережливого производства, эффективно действовать в чрезвычайных ситуациях»: вы проверяете поведение потоков тестами, находите причину потерянных обновлений и не оставляете работающих потоков после завершения программы.</p>
+<p>В результате вы:</p>
+<ul>
+<li>создадите поток через <code>Thread</code> и дождётесь его через <code>Join</code>;</li>
+<li>прочитаете состояние потока через <code>ThreadState</code> и <code>IsAlive</code>;</li>
+<li>настроите фоновый поток и его приоритет;</li>
+<li>воспроизведёте гонку и устраните её через <code>Interlocked</code>;</li>
+<li>защитите общий ресурс через <code>lock</code> и <code>Monitor</code>;</li>
+<li>синхронизируете потоки через <code>Mutex</code>;</li>
+<li>выполните работу в пуле потоков через <code>Task</code>;</li>
+<li>сравните <code>Thread</code> и <code>Task</code> и проверите завершение всех работ.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>Решение <code>Practice06.slnx</code> из двух проектов: консольного <code>src/Practice06</code> и тестового <code>tests/Practice06.Tests</code>.</p>
+<pre class="text"><code>practice-06/
+├── Practice06.slnx
+├── src/Practice06/
+│   ├── Practice06.csproj
+│   ├── ThreadBasics.cs
+│   ├── RaceCounter.cs
+│   ├── SafeCounter.cs
+│   ├── OneSlotQueue.cs
+│   ├── MutexCounter.cs
+│   ├── TaskBatch.cs
+│   ├── ThreadTaskCompare.cs
+│   └── Program.cs
+└── tests/Practice06.Tests/
+    ├── Practice06.Tests.csproj
+    ├── ThreadBasicsTests.cs
+    ├── RaceCounterTests.cs
+    ├── SafeCounterTests.cs
+    ├── MutexCounterTests.cs
+    ├── TaskBatchTests.cs
+    └── ThreadTaskCompareTests.cs</code></pre>
+<p>К концу занятия команда <code>dotnet test</code> в каталоге <code>solutions/practice-06</code> показывает 17 пройденных тестов, а <code>dotnet run --project src/Practice06</code> печатает отчёт по всем механизмам.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p><strong>Процесс и поток.</strong> Процесс владеет памятью и ресурсами, а поток — это единица выполнения внутри процесса. У потока свой стек и счётчик команд, но куча и статические поля общие. Поэтому два потока видят одну переменную и могут менять её одновременно.</p>
+<p><strong>Жизненный цикл.</strong> После <code>new Thread(...)</code> поток находится в состоянии <code>Unstarted</code>. Вызов <code>Start()</code> запускает его, <code>Join()</code> ждёт завершения. Свойство <code>ThreadState</code> возвращает набор флагов, а не одно значение, поэтому его сравнивают через побитовую маску: <code>(state &amp; ThreadState.WaitSleepJoin) != 0</code>. Свойство <code>IsAlive</code> отвечает на простой вопрос, выполняется ли поток ещё.</p>
+<p><strong>Фоновые потоки.</strong> Поток с <code>IsBackground = true</code> не удерживает процесс от завершения. Передний поток удерживает: программа не закончится, пока он работает. Свойства <code>IsBackground</code> и <code>Priority</code> можно менять и у запущенного потока; <code>ThreadStateException</code> возникает, если трогать их у уже завершённого потока.</p>
+<p><strong>Гонка данных.</strong> Операция <code>value++</code> состоит из чтения, сложения и записи, и между этими действиями другой поток может вклиниться. Два потока прочитают одно и то же старое значение и запишут одинаковый результат, поэтому часть обновлений потеряется. <code>Interlocked.Increment</code> выполняет всю операцию атомарно, а <code>lock</code> и <code>Mutex</code> запрещают одновременный вход в критическую секцию.</p>
+<p><strong>Ожидание и уведомление.</strong> <code>Monitor.Wait</code> освобождает блокировку и усыпляет поток до <code>Monitor.Pulse</code> или <code>PulseAll</code>. Условие ожидания всегда проверяют в цикле <code>while</code>: после пробуждения условие могло снова стать ложным.</p>
+<p><strong>Задачи и пул.</strong> <code>Task.Run</code> ставит работу в очередь пула потоков (<code>ThreadPool</code>), который переиспользует уже созданные потоки. <code>Task.WaitAll</code> ждёт завершения всех задач. Пул экономнее ручного создания потоков, поэтому для коротких операций предпочитают <code>Task</code>, а <code>Thread</code> оставляют для долгоживущих или особых сценариев.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-создайте-решение-и-запустите-первый-поток">Шаг 1. Создайте решение и запустите первый поток</h3>
+<p><strong>Зачем.</strong> Поток выполняет работу параллельно с основным кодом, но результат виден только после синхронизации. Если не вызвать <code>Join</code>, основной поток может прочитать значение раньше, чем рабочий поток его запишет.</p>
+<p><strong>Выполните.</strong> Создайте каталог <code>solutions/practice-06</code>, войдите в него и выполните команды. Ниже два варианта — для bash (Linux, macOS, WSL) и для PowerShell (Windows); команды проверены на .NET SDK 10.0.</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice06 <span class="at">--format</span> slnx</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-n</span> Practice06 <span class="at">-o</span> src/Practice06</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-n</span> Practice06.Tests <span class="at">-o</span> tests/Practice06.Tests</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice06.slnx add src/Practice06/Practice06.csproj</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice06.slnx add tests/Practice06.Tests/Practice06.Tests.csproj</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice06.Tests/Practice06.Tests.csproj <span class="dt">\</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  reference src/Practice06/Practice06.csproj</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice06.Tests/UnitTest1.cs</span></code></pre></div>
+<p>В PowerShell те же команды записываются так:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>dotnet new sln <span class="op">-</span>n Practice06 <span class="op">--</span>format slnx</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>dotnet new console <span class="op">-</span>n Practice06 <span class="op">-</span>o src<span class="op">/</span>Practice06</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>dotnet new xunit <span class="op">-</span>n Practice06<span class="op">.</span><span class="fu">Tests</span> <span class="op">-</span>o tests<span class="op">/</span>Practice06<span class="op">.</span><span class="fu">Tests</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>dotnet sln Practice06<span class="op">.</span><span class="fu">slnx</span> add src<span class="op">/</span>Practice06<span class="op">/</span>Practice06<span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>dotnet sln Practice06<span class="op">.</span><span class="fu">slnx</span> add tests<span class="op">/</span>Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>dotnet add tests<span class="op">/</span>Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">.</span><span class="fu">csproj</span> `</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>  reference src<span class="op">/</span>Practice06<span class="op">/</span>Practice06<span class="op">.</span><span class="fu">csproj</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="fu">Remove-Item</span> tests<span class="op">/</span>Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">/</span>UnitTest1<span class="op">.</span><span class="fu">cs</span></span></code></pre></div>
+<p>Создайте в <code>src/Practice06</code> файл <code>ThreadBasics.cs</code>:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> ThreadBasics</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">RunOnce</span><span class="op">()</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> value <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>        Thread worker <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span> value <span class="op">=</span> <span class="dv">42</span><span class="op">);</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>        worker<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>        worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> value<span class="op">;</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте в <code>tests/Practice06.Tests</code> файл <code>ThreadBasicsTests.cs</code>:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ThreadBasicsTests</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunOnce_VozvrashchaetZnacheniePosleJoin</span><span class="op">()</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">42</span><span class="op">,</span> ThreadBasics<span class="op">.</span><span class="fu">RunOnce</span><span class="op">());</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice06<span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;RunOnce: {ThreadBasics.RunOnce()}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Запустите тесты и программу:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test <span class="at">--nologo</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice06</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1</code></pre>
+<p>Программа:</p>
+<pre class="text"><code>RunOnce: 42</code></pre>
+<p><strong>Проверка.</strong> Число 42 появилось в выводе программы, а тест <code>RunOnce_VozvrashchaetZnacheniePosleJoin</code> прошёл. Уберите <code>worker.Join()</code> и запустите программу ещё раз: значение часто останется нулём, потому что основной поток прочитал переменную до записи.</p>
+<p><strong>Скриншот.</strong> Прогон первого теста:</p>
+<figure>
+<img src="assets/screenshots/3-p6/step01-test.png" alt="Первый тест проходит" />
+<figcaption aria-hidden="true">Первый тест проходит</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Ошибка <code>CS0246</code> означает, что тестовый проект не видит <code>Practice06</code>: проверьте ссылку командой <code>dotnet list tests/Practice06.Tests reference</code>. На SDK старше 10.0 опция <code>--format slnx</code> может быть недоступна, и <code>dotnet new sln</code> создаст <code>Practice06.sln</code>: тогда подставьте это имя файла в команды <code>dotnet sln</code>.</p>
+<h3 id="шаг-2.-наблюдайте-состояния-потока-через-threadstate-и-isalive">Шаг 2. Наблюдайте состояния потока через ThreadState и IsAlive</h3>
+<p><strong>Зачем.</strong> Состояние потока помогает понять, работает он, ждёт или уже завершился. Это первое, что проверяют при зависании программы.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>ThreadBasics.cs</code> запись и метод:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> record <span class="fu">ThreadStates</span><span class="op">(</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    ThreadState Before<span class="op">,</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    ThreadState Waiting<span class="op">,</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    ThreadState After<span class="op">,</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> AliveAfter<span class="op">);</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="co">// Внутри класса ThreadBasics:</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> ThreadStates <span class="fu">ObserveStates</span><span class="op">()</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">using</span> ManualResetEventSlim gate <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="kw">false</span><span class="op">);</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>    Thread worker <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span> gate<span class="op">.</span><span class="fu">Wait</span><span class="op">());</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>    ThreadState before <span class="op">=</span> worker<span class="op">.</span><span class="fu">ThreadState</span><span class="op">;</span></span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>    worker<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">while</span> <span class="op">((</span>worker<span class="op">.</span><span class="fu">ThreadState</span> <span class="op">&amp;</span> ThreadState<span class="op">.</span><span class="fu">WaitSleepJoin</span><span class="op">)</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>        Thread<span class="op">.</span><span class="fu">Sleep</span><span class="op">(</span><span class="dv">1</span><span class="op">);</span></span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>    ThreadState waiting <span class="op">=</span> worker<span class="op">.</span><span class="fu">ThreadState</span><span class="op">;</span></span>
+<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a>    gate<span class="op">.</span><span class="fu">Set</span><span class="op">();</span></span>
+<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>    worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> <span class="kw">new</span> <span class="fu">ThreadStates</span><span class="op">(</span></span>
+<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>        before<span class="op">,</span></span>
+<span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>        waiting<span class="op">,</span></span>
+<span id="cb10-25"><a href="#cb10-25" aria-hidden="true" tabindex="-1"></a>        worker<span class="op">.</span><span class="fu">ThreadState</span><span class="op">,</span></span>
+<span id="cb10-26"><a href="#cb10-26" aria-hidden="true" tabindex="-1"></a>        worker<span class="op">.</span><span class="fu">IsAlive</span><span class="op">);</span></span>
+<span id="cb10-27"><a href="#cb10-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте три теста в <code>ThreadBasicsTests.cs</code>:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">ObserveStates_DoStart_Unstarted</span><span class="op">()</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    ThreadStates states <span class="op">=</span> ThreadBasics<span class="op">.</span><span class="fu">ObserveStates</span><span class="op">();</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">True</span><span class="op">((</span>states<span class="op">.</span><span class="fu">Before</span> <span class="op">&amp;</span> ThreadState<span class="op">.</span><span class="fu">Unstarted</span><span class="op">)</span> <span class="op">!=</span> <span class="dv">0</span><span class="op">);</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">ObserveStates_VOzhidanii_WaitSleepJoin</span><span class="op">()</span></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>    ThreadStates states <span class="op">=</span> ThreadBasics<span class="op">.</span><span class="fu">ObserveStates</span><span class="op">();</span></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">True</span><span class="op">((</span>states<span class="op">.</span><span class="fu">Waiting</span> <span class="op">&amp;</span> ThreadState<span class="op">.</span><span class="fu">WaitSleepJoin</span><span class="op">)</span> <span class="op">!=</span> <span class="dv">0</span><span class="op">);</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">ObserveStates_PosleJoin_StoppedINeZhivoy</span><span class="op">()</span></span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>    ThreadStates states <span class="op">=</span> ThreadBasics<span class="op">.</span><span class="fu">ObserveStates</span><span class="op">();</span></span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>ThreadState<span class="op">.</span><span class="fu">Stopped</span><span class="op">,</span> states<span class="op">.</span><span class="fu">After</span><span class="op">);</span></span>
+<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">False</span><span class="op">(</span>states<span class="op">.</span><span class="fu">AliveAfter</span><span class="op">);</span></span>
+<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в конец <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>ThreadStates states <span class="op">=</span> ThreadBasics<span class="op">.</span><span class="fu">ObserveStates</span><span class="op">();</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;до Start: {states.Before}&quot;</span><span class="op">);</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;в ожидании: {states.Waiting}&quot;</span><span class="op">);</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;после Join: {states.After}, жив: {states.AliveAfter}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Снова запустите <code>dotnet test --nologo</code> и <code>dotnet run --project src/Practice06</code>.</p>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4</code></pre>
+<p>Программа добавляет строки:</p>
+<pre class="text"><code>до Start: Unstarted
+в ожидании: WaitSleepJoin
+после Join: Stopped, жив: False</code></pre>
+<p><strong>Проверка.</strong> До <code>Start()</code> маска содержит <code>Unstarted</code>, во время ожидания на <code>gate</code> — <code>WaitSleepJoin</code>, после <code>Join()</code> поток <code>Stopped</code> и <code>IsAlive</code> равен <code>false</code>. Обратите внимание: <code>Waiting</code> может содержать и другие флаги, поэтому тест проверяет маску, а не равенство строк.</p>
+<p><strong>Скриншот отсутствует:</strong> результат шага целиком виден в текстовом выводе тестов и программы.</p>
+<p><strong>Если пошло не так.</strong> Сравнение <code>states.Waiting == ThreadState.WaitSleepJoin</code> может не сработать: <code>ThreadState</code> — это набор флагов. Используйте побитовое <code>&amp;</code>. Если цикл ожидания не завершается, проверьте, что <code>gate</code> создан с начальным значением <code>false</code> и что поток действительно вызывает <code>gate.Wait()</code>.</p>
+<h3 id="шаг-3.-настройте-фоновый-поток-и-приоритет">Шаг 3. Настройте фоновый поток и приоритет</h3>
+<p><strong>Зачем.</strong> Фоновый поток не мешает процессу завершиться, а приоритет подсказывает планировщику порядок выдачи процессорного времени. Эти свойства нужно уметь проверять, а не предполагать.</p>
+<p><strong>Выполните.</strong> Добавьте метод в <code>ThreadBasics.cs</code>:</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">void</span> <span class="fu">RunBackground</span><span class="op">(</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">out</span> <span class="dt">bool</span> isBackground<span class="op">,</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">out</span> ThreadPriority priority<span class="op">)</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> background <span class="op">=</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    ThreadPriority threadPriority <span class="op">=</span> ThreadPriority<span class="op">.</span><span class="fu">Normal</span><span class="op">;</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    Thread worker <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>        background <span class="op">=</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsBackground</span><span class="op">;</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>        threadPriority <span class="op">=</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">Priority</span><span class="op">;</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">});</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a>    worker<span class="op">.</span><span class="fu">IsBackground</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    worker<span class="op">.</span><span class="fu">Priority</span> <span class="op">=</span> ThreadPriority<span class="op">.</span><span class="fu">BelowNormal</span><span class="op">;</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>    worker<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>    worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a>    isBackground <span class="op">=</span> background<span class="op">;</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a>    priority <span class="op">=</span> threadPriority<span class="op">;</span></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте два теста:</p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunBackground_ThreadFonovyy</span><span class="op">()</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    ThreadBasics<span class="op">.</span><span class="fu">RunBackground</span><span class="op">(</span><span class="kw">out</span> <span class="dt">bool</span> isBackground<span class="op">,</span> <span class="kw">out</span> _<span class="op">);</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>isBackground<span class="op">);</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunBackground_PrioritetNizheNormalnogo</span><span class="op">()</span></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>    ThreadBasics<span class="op">.</span><span class="fu">RunBackground</span><span class="op">(</span><span class="kw">out</span> _<span class="op">,</span> <span class="kw">out</span> ThreadPriority priority<span class="op">);</span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>ThreadPriority<span class="op">.</span><span class="fu">BelowNormal</span><span class="op">,</span> priority<span class="op">);</span></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>ThreadBasics<span class="op">.</span><span class="fu">RunBackground</span><span class="op">(</span><span class="kw">out</span> <span class="dt">bool</span> background<span class="op">,</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">out</span> ThreadPriority priority<span class="op">);</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;фон: {background}, приоритет: {priority}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Запустите тесты и программу.</p>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     6, Skipped:     0, Total:     6</code></pre>
+<p>Программа:</p>
+<pre class="text"><code>фон: True, приоритет: BelowNormal</code></pre>
+<p><strong>Проверка.</strong> Оба значения получены из самого рабочего потока, а не заданы в тесте константами. Попробуйте установить <code>worker.IsBackground = true</code> уже после <code>worker.Join()</code> и убедитесь, что программа падает с <code>ThreadStateException</code>.</p>
+<p><strong>Скриншот отсутствует:</strong> свойства потока проверяются тестами, отдельный снимок не добавляет информации.</p>
+<p><strong>Если пошло не так.</strong> Приоритет — только подсказка: операционная система может его не учитывать. Тест проверяет значение свойства, а не скорость выполнения. На некоторых системах <code>BelowNormal</code> может отображаться иначе, тогда сравните с <code>ThreadPriority.Normal</code> и объясните различие.</p>
+<h3 id="шаг-4.-воспроизведите-гонку-и-устраните-её-через-interlocked">Шаг 4. Воспроизведите гонку и устраните её через Interlocked</h3>
+<p><strong>Зачем.</strong> Общий счётчик без защиты теряет обновления. Это самая частая ошибка в многопоточном коде, и её нужно уметь увидеть своими глазами.</p>
+<p><strong>Выполните.</strong> Создайте <code>RaceCounter.cs</code>:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">;</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> RaceCounter</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">RunUnsafe</span><span class="op">(</span><span class="dt">int</span> threads<span class="op">,</span> <span class="dt">int</span> increments<span class="op">)</span></span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> value <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>        Thread<span class="op">[]</span> workers <span class="op">=</span> <span class="fu">StartWorkers</span><span class="op">(</span>threads<span class="op">,</span> <span class="op">()</span> <span class="op">=&gt;</span></span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>            <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> n <span class="op">&lt;</span> increments<span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>                value<span class="op">++;</span></span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">});</span></span>
+<span id="cb20-15"><a href="#cb20-15" aria-hidden="true" tabindex="-1"></a>        <span class="fu">JoinAll</span><span class="op">(</span>workers<span class="op">);</span></span>
+<span id="cb20-16"><a href="#cb20-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> value<span class="op">;</span></span>
+<span id="cb20-17"><a href="#cb20-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-18"><a href="#cb20-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-19"><a href="#cb20-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">RunInterlocked</span><span class="op">(</span><span class="dt">int</span> threads<span class="op">,</span> <span class="dt">int</span> increments<span class="op">)</span></span>
+<span id="cb20-20"><a href="#cb20-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-21"><a href="#cb20-21" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> value <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb20-22"><a href="#cb20-22" aria-hidden="true" tabindex="-1"></a>        Thread<span class="op">[]</span> workers <span class="op">=</span> <span class="fu">StartWorkers</span><span class="op">(</span>threads<span class="op">,</span> <span class="op">()</span> <span class="op">=&gt;</span></span>
+<span id="cb20-23"><a href="#cb20-23" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-24"><a href="#cb20-24" aria-hidden="true" tabindex="-1"></a>            <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> n <span class="op">&lt;</span> increments<span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb20-25"><a href="#cb20-25" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb20-26"><a href="#cb20-26" aria-hidden="true" tabindex="-1"></a>                Interlocked<span class="op">.</span><span class="fu">Increment</span><span class="op">(</span><span class="kw">ref</span> value<span class="op">);</span></span>
+<span id="cb20-27"><a href="#cb20-27" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb20-28"><a href="#cb20-28" aria-hidden="true" tabindex="-1"></a>        <span class="op">});</span></span>
+<span id="cb20-29"><a href="#cb20-29" aria-hidden="true" tabindex="-1"></a>        <span class="fu">JoinAll</span><span class="op">(</span>workers<span class="op">);</span></span>
+<span id="cb20-30"><a href="#cb20-30" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> value<span class="op">;</span></span>
+<span id="cb20-31"><a href="#cb20-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-32"><a href="#cb20-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-33"><a href="#cb20-33" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> Thread<span class="op">[]</span> <span class="fu">StartWorkers</span><span class="op">(</span><span class="dt">int</span> threads<span class="op">,</span> Action work<span class="op">)</span></span>
+<span id="cb20-34"><a href="#cb20-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-35"><a href="#cb20-35" aria-hidden="true" tabindex="-1"></a>        Thread<span class="op">[]</span> workers <span class="op">=</span> <span class="kw">new</span> Thread<span class="op">[</span>threads<span class="op">];</span></span>
+<span id="cb20-36"><a href="#cb20-36" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> threads<span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb20-37"><a href="#cb20-37" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-38"><a href="#cb20-38" aria-hidden="true" tabindex="-1"></a>            workers<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> <span class="kw">new</span> <span class="fu">Thread</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="fu">work</span><span class="op">());</span></span>
+<span id="cb20-39"><a href="#cb20-39" aria-hidden="true" tabindex="-1"></a>            workers<span class="op">[</span>i<span class="op">].</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb20-40"><a href="#cb20-40" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb20-41"><a href="#cb20-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-42"><a href="#cb20-42" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> workers<span class="op">;</span></span>
+<span id="cb20-43"><a href="#cb20-43" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-44"><a href="#cb20-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-45"><a href="#cb20-45" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">static</span> <span class="dt">void</span> <span class="fu">JoinAll</span><span class="op">(</span>Thread<span class="op">[]</span> workers<span class="op">)</span></span>
+<span id="cb20-46"><a href="#cb20-46" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb20-47"><a href="#cb20-47" aria-hidden="true" tabindex="-1"></a>        <span class="kw">foreach</span> <span class="op">(</span>Thread worker <span class="kw">in</span> workers<span class="op">)</span></span>
+<span id="cb20-48"><a href="#cb20-48" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb20-49"><a href="#cb20-49" aria-hidden="true" tabindex="-1"></a>            worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb20-50"><a href="#cb20-50" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb20-51"><a href="#cb20-51" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb20-52"><a href="#cb20-52" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>RaceCounterTests.cs</code>:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> RaceCounterTests</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunUnsafe_OdinPotok_BezPoter</span><span class="op">()</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span>_000<span class="op">,</span> RaceCounter<span class="op">.</span><span class="fu">RunUnsafe</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> <span class="dv">1</span>_000<span class="op">));</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunInterlocked_ChetyrePotoka_BezPoter</span><span class="op">()</span></span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">100</span>_000<span class="op">,</span> RaceCounter<span class="op">.</span><span class="fu">RunInterlocked</span><span class="op">(</span><span class="dv">4</span><span class="op">,</span> <span class="dv">25</span>_000<span class="op">));</span></span>
+<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="dt">const</span> <span class="dt">int</span> threads <span class="op">=</span> <span class="dv">4</span><span class="op">;</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="dt">const</span> <span class="dt">int</span> increments <span class="op">=</span> <span class="dv">25</span>_000<span class="op">;</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;без защиты: {RaceCounter.RunUnsafe(threads, increments)} &quot;</span></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">+</span> $<span class="st">&quot;из {threads * increments}&quot;</span><span class="op">);</span></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Interlocked: {RaceCounter.RunInterlocked(threads, increments)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Запустите тесты и программу.</p>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     8, Skipped:     0, Total:     8</code></pre>
+<p>Программа (одно из фактических значений):</p>
+<pre class="text"><code>без защиты: 73441 из 100000
+Interlocked: 100000</code></pre>
+<p>Число после «без защиты» меняется от запуска к запуску: однажды оно может оказаться равным 100000, но гарантии нет. <code>Interlocked</code> всегда даёт 100000.</p>
+<p><strong>Проверка.</strong> Запустите программу несколько раз. Небезопасный счётчик почти всегда меньше ожидаемого, а <code>Interlocked</code> — ровно 100000. Тест на гонку намеренно не проверяет <code>RunUnsafe</code> многопоточно: результат недетерминирован, поэтому тест с одним потоком фиксирует базовую корректность, а исправление проверяется на <code>RunInterlocked</code>.</p>
+<p><strong>Скриншот отсутствует:</strong> число потерянных обновлений нестабильно, и снимок одного прогона вводил бы в заблуждение.</p>
+<p><strong>Если пошло не так.</strong> Если небезопасный счётчик всегда равен 100000, увеличьте число потоков или инкрементов. Не пытайтесь «исправить» гонку задержкой <code>Thread.Sleep</code> внутри цикла: она лишь меняет вероятность, но не устраняет проблему.</p>
+<h3 id="шаг-5.-защитите-счётчик-через-lock-и-организуйте-ожидание-через-monitor">Шаг 5. Защитите счётчик через lock и организуйте ожидание через Monitor</h3>
+<p><strong>Зачем.</strong> <code>lock</code> запрещает двум потокам одновременно входить в критическую секцию, а <code>Monitor.Wait</code> и <code>PulseAll</code> позволяют потоку ждать изменения условия без бесконечного опроса.</p>
+<p><strong>Выполните.</strong> Создайте <code>SafeCounter.cs</code>:</p>
+<div class="sourceCode" id="cb25"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">;</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> SafeCounter</span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> <span class="dt">object</span> gate <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">int</span> value<span class="op">;</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Value</span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>        get</span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>            <span class="kw">lock</span> <span class="op">(</span>gate<span class="op">)</span></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>                <span class="kw">return</span> value<span class="op">;</span></span>
+<span id="cb25-15"><a href="#cb25-15" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb25-16"><a href="#cb25-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb25-17"><a href="#cb25-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-18"><a href="#cb25-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-19"><a href="#cb25-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Increment</span><span class="op">()</span></span>
+<span id="cb25-20"><a href="#cb25-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-21"><a href="#cb25-21" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lock</span> <span class="op">(</span>gate<span class="op">)</span></span>
+<span id="cb25-22"><a href="#cb25-22" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb25-23"><a href="#cb25-23" aria-hidden="true" tabindex="-1"></a>            value<span class="op">++;</span></span>
+<span id="cb25-24"><a href="#cb25-24" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb25-25"><a href="#cb25-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-26"><a href="#cb25-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-27"><a href="#cb25-27" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">RunLocked</span><span class="op">(</span><span class="dt">int</span> threads<span class="op">,</span> <span class="dt">int</span> increments<span class="op">)</span></span>
+<span id="cb25-28"><a href="#cb25-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-29"><a href="#cb25-29" aria-hidden="true" tabindex="-1"></a>        SafeCounter counter <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb25-30"><a href="#cb25-30" aria-hidden="true" tabindex="-1"></a>        Thread<span class="op">[]</span> workers <span class="op">=</span> <span class="kw">new</span> Thread<span class="op">[</span>threads<span class="op">];</span></span>
+<span id="cb25-31"><a href="#cb25-31" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> threads<span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb25-32"><a href="#cb25-32" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb25-33"><a href="#cb25-33" aria-hidden="true" tabindex="-1"></a>            workers<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> <span class="kw">new</span> <span class="fu">Thread</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb25-34"><a href="#cb25-34" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb25-35"><a href="#cb25-35" aria-hidden="true" tabindex="-1"></a>                <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> n <span class="op">&lt;</span> increments<span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb25-36"><a href="#cb25-36" aria-hidden="true" tabindex="-1"></a>                <span class="op">{</span></span>
+<span id="cb25-37"><a href="#cb25-37" aria-hidden="true" tabindex="-1"></a>                    counter<span class="op">.</span><span class="fu">Increment</span><span class="op">();</span></span>
+<span id="cb25-38"><a href="#cb25-38" aria-hidden="true" tabindex="-1"></a>                <span class="op">}</span></span>
+<span id="cb25-39"><a href="#cb25-39" aria-hidden="true" tabindex="-1"></a>            <span class="op">});</span></span>
+<span id="cb25-40"><a href="#cb25-40" aria-hidden="true" tabindex="-1"></a>            workers<span class="op">[</span>i<span class="op">].</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb25-41"><a href="#cb25-41" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb25-42"><a href="#cb25-42" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-43"><a href="#cb25-43" aria-hidden="true" tabindex="-1"></a>        <span class="kw">foreach</span> <span class="op">(</span>Thread worker <span class="kw">in</span> workers<span class="op">)</span></span>
+<span id="cb25-44"><a href="#cb25-44" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb25-45"><a href="#cb25-45" aria-hidden="true" tabindex="-1"></a>            worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb25-46"><a href="#cb25-46" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb25-47"><a href="#cb25-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-48"><a href="#cb25-48" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> counter<span class="op">.</span><span class="fu">Value</span><span class="op">;</span></span>
+<span id="cb25-49"><a href="#cb25-49" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-50"><a href="#cb25-50" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>OneSlotQueue.cs</code>:</p>
+<div class="sourceCode" id="cb26"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">;</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> OneSlotQueue</span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> <span class="dt">object</span> sync <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> Queue<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> items <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Put</span><span class="op">(</span><span class="dt">string</span> item<span class="op">)</span></span>
+<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lock</span> <span class="op">(</span>sync<span class="op">)</span></span>
+<span id="cb26-11"><a href="#cb26-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb26-12"><a href="#cb26-12" aria-hidden="true" tabindex="-1"></a>            items<span class="op">.</span><span class="fu">Enqueue</span><span class="op">(</span>item<span class="op">);</span></span>
+<span id="cb26-13"><a href="#cb26-13" aria-hidden="true" tabindex="-1"></a>            Monitor<span class="op">.</span><span class="fu">PulseAll</span><span class="op">(</span>sync<span class="op">);</span></span>
+<span id="cb26-14"><a href="#cb26-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb26-15"><a href="#cb26-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb26-16"><a href="#cb26-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-17"><a href="#cb26-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> <span class="fu">Take</span><span class="op">()</span></span>
+<span id="cb26-18"><a href="#cb26-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb26-19"><a href="#cb26-19" aria-hidden="true" tabindex="-1"></a>        <span class="kw">lock</span> <span class="op">(</span>sync<span class="op">)</span></span>
+<span id="cb26-20"><a href="#cb26-20" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb26-21"><a href="#cb26-21" aria-hidden="true" tabindex="-1"></a>            <span class="kw">while</span> <span class="op">(</span>items<span class="op">.</span><span class="fu">Count</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb26-22"><a href="#cb26-22" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb26-23"><a href="#cb26-23" aria-hidden="true" tabindex="-1"></a>                Monitor<span class="op">.</span><span class="fu">Wait</span><span class="op">(</span>sync<span class="op">);</span></span>
+<span id="cb26-24"><a href="#cb26-24" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb26-25"><a href="#cb26-25" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb26-26"><a href="#cb26-26" aria-hidden="true" tabindex="-1"></a>            <span class="kw">return</span> items<span class="op">.</span><span class="fu">Dequeue</span><span class="op">();</span></span>
+<span id="cb26-27"><a href="#cb26-27" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb26-28"><a href="#cb26-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb26-29"><a href="#cb26-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>SafeCounterTests.cs</code>:</p>
+<div class="sourceCode" id="cb27"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> SafeCounterTests</span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunLocked_ChetyrePotoka_BezPoter</span><span class="op">()</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">100</span>_000<span class="op">,</span> SafeCounter<span class="op">.</span><span class="fu">RunLocked</span><span class="op">(</span><span class="dv">4</span><span class="op">,</span> <span class="dv">25</span>_000<span class="op">));</span></span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Take_ZhdetPokaNePolozhat</span><span class="op">()</span></span>
+<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>        OneSlotQueue queue <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> taken <span class="op">=</span> <span class="dt">string</span><span class="op">.</span><span class="fu">Empty</span><span class="op">;</span></span>
+<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>        Thread consumer <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span> taken <span class="op">=</span> queue<span class="op">.</span><span class="fu">Take</span><span class="op">());</span></span>
+<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a>        consumer<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb27-18"><a href="#cb27-18" aria-hidden="true" tabindex="-1"></a>        <span class="kw">while</span> <span class="op">((</span>consumer<span class="op">.</span><span class="fu">ThreadState</span> <span class="op">&amp;</span> ThreadState<span class="op">.</span><span class="fu">WaitSleepJoin</span><span class="op">)</span> <span class="op">==</span> <span class="dv">0</span><span class="op">)</span></span>
+<span id="cb27-19"><a href="#cb27-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb27-20"><a href="#cb27-20" aria-hidden="true" tabindex="-1"></a>            Thread<span class="op">.</span><span class="fu">Sleep</span><span class="op">(</span><span class="dv">1</span><span class="op">);</span></span>
+<span id="cb27-21"><a href="#cb27-21" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb27-22"><a href="#cb27-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-23"><a href="#cb27-23" aria-hidden="true" tabindex="-1"></a>        queue<span class="op">.</span><span class="fu">Put</span><span class="op">(</span><span class="st">&quot;заказ&quot;</span><span class="op">);</span></span>
+<span id="cb27-24"><a href="#cb27-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-25"><a href="#cb27-25" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>consumer<span class="op">.</span><span class="fu">Join</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">FromSeconds</span><span class="op">(</span><span class="dv">5</span><span class="op">)));</span></span>
+<span id="cb27-26"><a href="#cb27-26" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;заказ&quot;</span><span class="op">,</span> taken<span class="op">);</span></span>
+<span id="cb27-27"><a href="#cb27-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb27-28"><a href="#cb27-28" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-29"><a href="#cb27-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb27-30"><a href="#cb27-30" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Take_VozvrashchaetVPoradkeOcheredi</span><span class="op">()</span></span>
+<span id="cb27-31"><a href="#cb27-31" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb27-32"><a href="#cb27-32" aria-hidden="true" tabindex="-1"></a>        OneSlotQueue queue <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb27-33"><a href="#cb27-33" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span><span class="dt">string</span><span class="op">&gt;</span> taken <span class="op">=</span> <span class="op">[];</span></span>
+<span id="cb27-34"><a href="#cb27-34" aria-hidden="true" tabindex="-1"></a>        Thread consumer <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb27-35"><a href="#cb27-35" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb27-36"><a href="#cb27-36" aria-hidden="true" tabindex="-1"></a>            <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> <span class="dv">3</span><span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb27-37"><a href="#cb27-37" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb27-38"><a href="#cb27-38" aria-hidden="true" tabindex="-1"></a>                taken<span class="op">.</span><span class="fu">Add</span><span class="op">(</span>queue<span class="op">.</span><span class="fu">Take</span><span class="op">());</span></span>
+<span id="cb27-39"><a href="#cb27-39" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb27-40"><a href="#cb27-40" aria-hidden="true" tabindex="-1"></a>        <span class="op">});</span></span>
+<span id="cb27-41"><a href="#cb27-41" aria-hidden="true" tabindex="-1"></a>        consumer<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb27-42"><a href="#cb27-42" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">1</span><span class="op">;</span> i <span class="op">&lt;=</span> <span class="dv">3</span><span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb27-43"><a href="#cb27-43" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb27-44"><a href="#cb27-44" aria-hidden="true" tabindex="-1"></a>            queue<span class="op">.</span><span class="fu">Put</span><span class="op">(</span>$<span class="st">&quot;заказ {i}&quot;</span><span class="op">);</span></span>
+<span id="cb27-45"><a href="#cb27-45" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb27-46"><a href="#cb27-46" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-47"><a href="#cb27-47" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>consumer<span class="op">.</span><span class="fu">Join</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">FromSeconds</span><span class="op">(</span><span class="dv">5</span><span class="op">)));</span></span>
+<span id="cb27-48"><a href="#cb27-48" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb27-49"><a href="#cb27-49" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="st">&quot;заказ 1&quot;</span><span class="op">,</span> <span class="st">&quot;заказ 2&quot;</span><span class="op">,</span> <span class="st">&quot;заказ 3&quot;</span> <span class="op">},</span></span>
+<span id="cb27-50"><a href="#cb27-50" aria-hidden="true" tabindex="-1"></a>            taken<span class="op">);</span></span>
+<span id="cb27-51"><a href="#cb27-51" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb27-52"><a href="#cb27-52" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;lock: {SafeCounter.RunLocked(threads, increments)}&quot;</span><span class="op">);</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>OneSlotQueue queue <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a>Thread consumer <span class="op">=</span> <span class="kw">new</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> <span class="dv">3</span><span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a>        Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;потребитель: {queue.Take()}&quot;</span><span class="op">);</span></span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a>consumer<span class="op">.</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a><span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">1</span><span class="op">;</span> i <span class="op">&lt;=</span> <span class="dv">3</span><span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb28-13"><a href="#cb28-13" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>    queue<span class="op">.</span><span class="fu">Put</span><span class="op">(</span>$<span class="st">&quot;заказ {i}&quot;</span><span class="op">);</span></span>
+<span id="cb28-15"><a href="#cb28-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb28-16"><a href="#cb28-16" aria-hidden="true" tabindex="-1"></a>consumer<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span></code></pre></div>
+<p>Запустите тесты и программу.</p>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    11, Skipped:     0, Total:    11</code></pre>
+<p>Программа добавляет строки:</p>
+<pre class="text"><code>lock: 100000
+потребитель: заказ 1
+потребитель: заказ 2
+потребитель: заказ 3</code></pre>
+<p><strong>Проверка.</strong> Счётчик под <code>lock</code> не теряет обновлений, а потребитель получает заказы строго в порядке постановки. Тест <code>Take_ZhdetPokaNePolozhat</code> сначала доказывает, что потребитель действительно уснул на <code>Monitor.Wait</code>, и только потом кладёт элемент.</p>
+<p><strong>Скриншот.</strong> Прогон тестов очереди и счётчика:</p>
+<figure>
+<img src="assets/screenshots/3-p6/step05-lock.png" alt="Тесты lock и Monitor" />
+<figcaption aria-hidden="true">Тесты lock и Monitor</figcaption>
+</figure>
+<p><strong>Если пошло не так.</strong> Если заменить <code>while</code> на <code>if</code>, программа может упасть при пробуждении без элемента: <code>Monitor.Wait</code> не гарантирует, что условие всё ещё истинно. Не блокируйте на <code>this</code>, строке или типе: такой объект может быть заблокирован снаружи, и вы получите взаимную блокировку.</p>
+<h3 id="шаг-6.-синхронизируйте-потоки-через-mutex">Шаг 6. Синхронизируйте потоки через Mutex</h3>
+<p><strong>Зачем.</strong> <code>Mutex</code> умеет то же, что <code>lock</code>, но может работать между процессами и поддерживает реентерабельность: один поток может захватить его несколько раз и столько же раз освободить.</p>
+<p><strong>Выполните.</strong> Создайте <code>MutexCounter.cs</code>:</p>
+<div class="sourceCode" id="cb31"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">;</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> MutexCounter <span class="op">:</span> IDisposable</span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="kw">readonly</span> Mutex mutex <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">int</span> value<span class="op">;</span></span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Value <span class="op">=&gt;</span> value<span class="op">;</span></span>
+<span id="cb31-9"><a href="#cb31-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-10"><a href="#cb31-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Increment</span><span class="op">()</span></span>
+<span id="cb31-11"><a href="#cb31-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb31-12"><a href="#cb31-12" aria-hidden="true" tabindex="-1"></a>        mutex<span class="op">.</span><span class="fu">WaitOne</span><span class="op">();</span></span>
+<span id="cb31-13"><a href="#cb31-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb31-14"><a href="#cb31-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb31-15"><a href="#cb31-15" aria-hidden="true" tabindex="-1"></a>            value<span class="op">++;</span></span>
+<span id="cb31-16"><a href="#cb31-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb31-17"><a href="#cb31-17" aria-hidden="true" tabindex="-1"></a>        <span class="kw">finally</span></span>
+<span id="cb31-18"><a href="#cb31-18" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb31-19"><a href="#cb31-19" aria-hidden="true" tabindex="-1"></a>            mutex<span class="op">.</span><span class="fu">ReleaseMutex</span><span class="op">();</span></span>
+<span id="cb31-20"><a href="#cb31-20" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb31-21"><a href="#cb31-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb31-22"><a href="#cb31-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-23"><a href="#cb31-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">bool</span> <span class="fu">TryIncrementReentrant</span><span class="op">()</span></span>
+<span id="cb31-24"><a href="#cb31-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb31-25"><a href="#cb31-25" aria-hidden="true" tabindex="-1"></a>        mutex<span class="op">.</span><span class="fu">WaitOne</span><span class="op">();</span></span>
+<span id="cb31-26"><a href="#cb31-26" aria-hidden="true" tabindex="-1"></a>        <span class="kw">try</span></span>
+<span id="cb31-27"><a href="#cb31-27" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb31-28"><a href="#cb31-28" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> <span class="op">(!</span>mutex<span class="op">.</span><span class="fu">WaitOne</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">Zero</span><span class="op">))</span></span>
+<span id="cb31-29"><a href="#cb31-29" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb31-30"><a href="#cb31-30" aria-hidden="true" tabindex="-1"></a>                <span class="kw">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb31-31"><a href="#cb31-31" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb31-32"><a href="#cb31-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-33"><a href="#cb31-33" aria-hidden="true" tabindex="-1"></a>            <span class="kw">try</span></span>
+<span id="cb31-34"><a href="#cb31-34" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb31-35"><a href="#cb31-35" aria-hidden="true" tabindex="-1"></a>                value<span class="op">++;</span></span>
+<span id="cb31-36"><a href="#cb31-36" aria-hidden="true" tabindex="-1"></a>                <span class="kw">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb31-37"><a href="#cb31-37" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb31-38"><a href="#cb31-38" aria-hidden="true" tabindex="-1"></a>            <span class="kw">finally</span></span>
+<span id="cb31-39"><a href="#cb31-39" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb31-40"><a href="#cb31-40" aria-hidden="true" tabindex="-1"></a>                mutex<span class="op">.</span><span class="fu">ReleaseMutex</span><span class="op">();</span></span>
+<span id="cb31-41"><a href="#cb31-41" aria-hidden="true" tabindex="-1"></a>            <span class="op">}</span></span>
+<span id="cb31-42"><a href="#cb31-42" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb31-43"><a href="#cb31-43" aria-hidden="true" tabindex="-1"></a>        <span class="kw">finally</span></span>
+<span id="cb31-44"><a href="#cb31-44" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb31-45"><a href="#cb31-45" aria-hidden="true" tabindex="-1"></a>            mutex<span class="op">.</span><span class="fu">ReleaseMutex</span><span class="op">();</span></span>
+<span id="cb31-46"><a href="#cb31-46" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb31-47"><a href="#cb31-47" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb31-48"><a href="#cb31-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-49"><a href="#cb31-49" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">Run</span><span class="op">(</span><span class="dt">int</span> threads<span class="op">,</span> <span class="dt">int</span> increments<span class="op">)</span></span>
+<span id="cb31-50"><a href="#cb31-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb31-51"><a href="#cb31-51" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> MutexCounter counter <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb31-52"><a href="#cb31-52" aria-hidden="true" tabindex="-1"></a>        Thread<span class="op">[]</span> workers <span class="op">=</span> <span class="kw">new</span> Thread<span class="op">[</span>threads<span class="op">];</span></span>
+<span id="cb31-53"><a href="#cb31-53" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> threads<span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb31-54"><a href="#cb31-54" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb31-55"><a href="#cb31-55" aria-hidden="true" tabindex="-1"></a>            workers<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> <span class="kw">new</span> <span class="fu">Thread</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb31-56"><a href="#cb31-56" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb31-57"><a href="#cb31-57" aria-hidden="true" tabindex="-1"></a>                <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> n <span class="op">&lt;</span> increments<span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb31-58"><a href="#cb31-58" aria-hidden="true" tabindex="-1"></a>                <span class="op">{</span></span>
+<span id="cb31-59"><a href="#cb31-59" aria-hidden="true" tabindex="-1"></a>                    counter<span class="op">.</span><span class="fu">Increment</span><span class="op">();</span></span>
+<span id="cb31-60"><a href="#cb31-60" aria-hidden="true" tabindex="-1"></a>                <span class="op">}</span></span>
+<span id="cb31-61"><a href="#cb31-61" aria-hidden="true" tabindex="-1"></a>            <span class="op">});</span></span>
+<span id="cb31-62"><a href="#cb31-62" aria-hidden="true" tabindex="-1"></a>            workers<span class="op">[</span>i<span class="op">].</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb31-63"><a href="#cb31-63" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb31-64"><a href="#cb31-64" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-65"><a href="#cb31-65" aria-hidden="true" tabindex="-1"></a>        <span class="kw">foreach</span> <span class="op">(</span>Thread worker <span class="kw">in</span> workers<span class="op">)</span></span>
+<span id="cb31-66"><a href="#cb31-66" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb31-67"><a href="#cb31-67" aria-hidden="true" tabindex="-1"></a>            worker<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb31-68"><a href="#cb31-68" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb31-69"><a href="#cb31-69" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-70"><a href="#cb31-70" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> counter<span class="op">.</span><span class="fu">Value</span><span class="op">;</span></span>
+<span id="cb31-71"><a href="#cb31-71" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb31-72"><a href="#cb31-72" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-73"><a href="#cb31-73" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Dispose</span><span class="op">()</span> <span class="op">=&gt;</span> mutex<span class="op">.</span><span class="fu">Dispose</span><span class="op">();</span></span>
+<span id="cb31-74"><a href="#cb31-74" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>MutexCounterTests.cs</code>:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> MutexCounterTests</span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Mutex_ReentrantDlyaOdnogoPotoka</span><span class="op">()</span></span>
+<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a>        <span class="kw">using</span> MutexCounter counter <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> reentered <span class="op">=</span> counter<span class="op">.</span><span class="fu">TryIncrementReentrant</span><span class="op">();</span></span>
+<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-12"><a href="#cb32-12" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>reentered<span class="op">);</span></span>
+<span id="cb32-13"><a href="#cb32-13" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> counter<span class="op">.</span><span class="fu">Value</span><span class="op">);</span></span>
+<span id="cb32-14"><a href="#cb32-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-15"><a href="#cb32-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-16"><a href="#cb32-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-17"><a href="#cb32-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_ChetyrePotoka_BezPoter</span><span class="op">()</span></span>
+<span id="cb32-18"><a href="#cb32-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-19"><a href="#cb32-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">100</span>_000<span class="op">,</span> MutexCounter<span class="op">.</span><span class="fu">Run</span><span class="op">(</span><span class="dv">4</span><span class="op">,</span> <span class="dv">25</span>_000<span class="op">));</span></span>
+<span id="cb32-20"><a href="#cb32-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-21"><a href="#cb32-21" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb33"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Mutex mutex <span class="op">=</span> <span class="kw">new</span><span class="op">();</span></span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> first <span class="op">=</span> mutex<span class="op">.</span><span class="fu">WaitOne</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">Zero</span><span class="op">);</span></span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> second <span class="op">=</span> mutex<span class="op">.</span><span class="fu">WaitOne</span><span class="op">(</span>TimeSpan<span class="op">.</span><span class="fu">Zero</span><span class="op">);</span></span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Mutex: первый захват {first}, повторный {second}&quot;</span><span class="op">);</span></span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>mutex<span class="op">.</span><span class="fu">ReleaseMutex</span><span class="op">();</span></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>mutex<span class="op">.</span><span class="fu">ReleaseMutex</span><span class="op">();</span></span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Mutex-счётчик: {MutexCounter.Run(threads, increments)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Запустите тесты и программу.</p>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    13, Skipped:     0, Total:    13</code></pre>
+<p>Программа:</p>
+<pre class="text"><code>Mutex: первый захват True, повторный True
+Mutex-счётчик: 100000</code></pre>
+<p><strong>Проверка.</strong> Второй <code>WaitOne</code> в том же потоке возвращает <code>true</code> из-за реентерабельности, а счётчик под <code>Mutex</code> даёт ровно 100000. Тест <code>Mutex_ReentrantDlyaOdnogoPotoka</code> вызывает <code>TryIncrementReentrant</code>: счётчик повторно захватывает мьютекс и возвращает <code>true</code>, только если захват удался, а значение счётчика после этого равно 1. Лишний <code>ReleaseMutex</code> или <code>ReleaseMutex</code> из чужого потока дают <code>ApplicationException</code>. Отсутствие второго <code>ReleaseMutex</code> после повторного захвата исключения при <code>Dispose</code> не даёт, но мьютекс остаётся захваченным.</p>
+<p><strong>Скриншот отсутствует:</strong> реентерабельность и итог счётчика проверяются тестами, изображение не нужно.</p>
+<p><strong>Если пошло не так.</strong> <code>ApplicationException</code> при <code>ReleaseMutex</code> означает, что текущий поток не владеет мьютексом. Всегда освобождайте его в <code>finally</code>. Помните, что <code>Mutex</code> медленнее <code>lock</code>: для синхронизации внутри одного процесса достаточно <code>lock</code>.</p>
+<h3 id="шаг-7.-перенесите-работу-в-пул-потоков-через-task">Шаг 7. Перенесите работу в пул потоков через Task</h3>
+<p><strong>Зачем.</strong> Создание потока стоит дорого, а пул переиспользует готовые потоки. <code>Task.Run</code> ставит работу в очередь, а <code>Task.WaitAll</code> ждёт завершения всех задач.</p>
+<p><strong>Выполните.</strong> Создайте <code>TaskBatch.cs</code>:</p>
+<div class="sourceCode" id="cb36"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">;</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> TaskBatch</span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb36-5"><a href="#cb36-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">Sum</span><span class="op">(</span><span class="dt">int</span> from<span class="op">,</span> <span class="dt">int</span> to<span class="op">)</span></span>
+<span id="cb36-6"><a href="#cb36-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> Enumerable<span class="op">.</span><span class="fu">Range</span><span class="op">(</span>from<span class="op">,</span> to <span class="op">-</span> from <span class="op">+</span> <span class="dv">1</span><span class="op">).</span><span class="fu">Sum</span><span class="op">();</span></span>
+<span id="cb36-7"><a href="#cb36-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-8"><a href="#cb36-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span><span class="op">[]</span> <span class="fu">RunSums</span><span class="op">()</span></span>
+<span id="cb36-9"><a href="#cb36-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb36-10"><a href="#cb36-10" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> first <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="fu">Sum</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> <span class="dv">10</span><span class="op">));</span></span>
+<span id="cb36-11"><a href="#cb36-11" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> second <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="fu">Sum</span><span class="op">(</span><span class="dv">11</span><span class="op">,</span> <span class="dv">20</span><span class="op">));</span></span>
+<span id="cb36-12"><a href="#cb36-12" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> third <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span> <span class="fu">Sum</span><span class="op">(</span><span class="dv">21</span><span class="op">,</span> <span class="dv">30</span><span class="op">));</span></span>
+<span id="cb36-13"><a href="#cb36-13" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">.</span><span class="fu">WaitAll</span><span class="op">(</span>first<span class="op">,</span> second<span class="op">,</span> third<span class="op">);</span></span>
+<span id="cb36-14"><a href="#cb36-14" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="op">[</span>first<span class="op">.</span><span class="fu">Result</span><span class="op">,</span> second<span class="op">.</span><span class="fu">Result</span><span class="op">,</span> third<span class="op">.</span><span class="fu">Result</span><span class="op">];</span></span>
+<span id="cb36-15"><a href="#cb36-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb36-16"><a href="#cb36-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-17"><a href="#cb36-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">bool</span> <span class="fu">RunsInPool</span><span class="op">()</span></span>
+<span id="cb36-18"><a href="#cb36-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb36-19"><a href="#cb36-19" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> task <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(</span></span>
+<span id="cb36-20"><a href="#cb36-20" aria-hidden="true" tabindex="-1"></a>            <span class="op">()</span> <span class="op">=&gt;</span> Thread<span class="op">.</span><span class="fu">CurrentThread</span><span class="op">.</span><span class="fu">IsThreadPoolThread</span><span class="op">);</span></span>
+<span id="cb36-21"><a href="#cb36-21" aria-hidden="true" tabindex="-1"></a>        task<span class="op">.</span><span class="fu">Wait</span><span class="op">();</span></span>
+<span id="cb36-22"><a href="#cb36-22" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> task<span class="op">.</span><span class="fu">Result</span><span class="op">;</span></span>
+<span id="cb36-23"><a href="#cb36-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb36-24"><a href="#cb36-24" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>TaskBatchTests.cs</code>:</p>
+<div class="sourceCode" id="cb37"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> TaskBatchTests</span>
+<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunSums_VozvrashchaetSummyVPoryadke</span><span class="op">()</span></span>
+<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb37-8"><a href="#cb37-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb37-9"><a href="#cb37-9" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="dv">55</span><span class="op">,</span> <span class="dv">155</span><span class="op">,</span> <span class="dv">255</span> <span class="op">},</span></span>
+<span id="cb37-10"><a href="#cb37-10" aria-hidden="true" tabindex="-1"></a>            TaskBatch<span class="op">.</span><span class="fu">RunSums</span><span class="op">());</span></span>
+<span id="cb37-11"><a href="#cb37-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb37-12"><a href="#cb37-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-13"><a href="#cb37-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb37-14"><a href="#cb37-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RunsInPool_VypolnyaetsyaNaPotokePula</span><span class="op">()</span></span>
+<span id="cb37-15"><a href="#cb37-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb37-16"><a href="#cb37-16" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>TaskBatch<span class="op">.</span><span class="fu">RunsInPool</span><span class="op">());</span></span>
+<span id="cb37-17"><a href="#cb37-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb37-18"><a href="#cb37-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb38"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Task суммы: {string.Join(&quot;</span><span class="op">,</span> <span class="st">&quot;, TaskBatch.RunSums())}&quot;</span><span class="op">);</span></span>
+<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Task в пуле: {TaskBatch.RunsInPool()}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Запустите тесты и программу.</p>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    15, Skipped:     0, Total:    15</code></pre>
+<p>Программа:</p>
+<pre class="text"><code>Task суммы: 55, 155, 255
+Task в пуле: True</code></pre>
+<p><strong>Проверка.</strong> Каждая задача считает свою сумму, а <code>WaitAll</code> гарантирует, что все результаты готовы до чтения <code>Result</code>. Флаг <code>IsThreadPoolThread</code> подтверждает, что задача выполнялась в пуле, а не в новом отдельном потоке.</p>
+<p><strong>Скриншот отсутствует:</strong> факт работы в пуле виден в булевом выводе, снимок ничего не докажет.</p>
+<p><strong>Если пошло не так.</strong> Если прочитать <code>Result</code> до <code>WaitAll</code>, текущий поток просто заблокируется на первой задаче — программа не упадёт, но потеряет параллельность. Если задача бросила исключение, <code>Task.WaitAll</code> упакует его в <code>AggregateException</code>: смотрите <code>InnerExceptions</code>, чтобы найти исходную ошибку.</p>
+<h3 id="шаг-8.-сравните-thread-и-task-и-проверьте-завершение-всех-работ">Шаг 8. Сравните Thread и Task и проверьте завершение всех работ</h3>
+<p><strong>Зачем.</strong> Нужно уметь доказать, что после ожидания не осталось ни живых потоков, ни незавершённых задач. Иначе итоговые числа могут быть неполными, а процесс — зависнуть.</p>
+<p><strong>Выполните.</strong> Создайте <code>ThreadTaskCompare.cs</code>:</p>
+<div class="sourceCode" id="cb41"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">;</span></span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> record <span class="fu">ThreadTaskReport</span><span class="op">(</span></span>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> ThreadTotal<span class="op">,</span></span>
+<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> TaskTotal<span class="op">,</span></span>
+<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> AllThreadsFinished<span class="op">,</span></span>
+<span id="cb41-7"><a href="#cb41-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> AllTasksFinished<span class="op">);</span></span>
+<span id="cb41-8"><a href="#cb41-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-9"><a href="#cb41-9" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> ThreadTaskCompare</span>
+<span id="cb41-10"><a href="#cb41-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb41-11"><a href="#cb41-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">const</span> <span class="dt">int</span> Workers <span class="op">=</span> <span class="dv">4</span><span class="op">;</span></span>
+<span id="cb41-12"><a href="#cb41-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">private</span> <span class="dt">const</span> <span class="dt">int</span> Increments <span class="op">=</span> <span class="dv">25</span>_000<span class="op">;</span></span>
+<span id="cb41-13"><a href="#cb41-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-14"><a href="#cb41-14" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> ThreadTaskReport <span class="fu">Run</span><span class="op">()</span></span>
+<span id="cb41-15"><a href="#cb41-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb41-16"><a href="#cb41-16" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> threadTotal <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb41-17"><a href="#cb41-17" aria-hidden="true" tabindex="-1"></a>        Thread<span class="op">[]</span> threads <span class="op">=</span> <span class="kw">new</span> Thread<span class="op">[</span>Workers<span class="op">];</span></span>
+<span id="cb41-18"><a href="#cb41-18" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> Workers<span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb41-19"><a href="#cb41-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb41-20"><a href="#cb41-20" aria-hidden="true" tabindex="-1"></a>            threads<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> <span class="kw">new</span> <span class="fu">Thread</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb41-21"><a href="#cb41-21" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb41-22"><a href="#cb41-22" aria-hidden="true" tabindex="-1"></a>                <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> n <span class="op">&lt;</span> Increments<span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb41-23"><a href="#cb41-23" aria-hidden="true" tabindex="-1"></a>                <span class="op">{</span></span>
+<span id="cb41-24"><a href="#cb41-24" aria-hidden="true" tabindex="-1"></a>                    Interlocked<span class="op">.</span><span class="fu">Increment</span><span class="op">(</span><span class="kw">ref</span> threadTotal<span class="op">);</span></span>
+<span id="cb41-25"><a href="#cb41-25" aria-hidden="true" tabindex="-1"></a>                <span class="op">}</span></span>
+<span id="cb41-26"><a href="#cb41-26" aria-hidden="true" tabindex="-1"></a>            <span class="op">});</span></span>
+<span id="cb41-27"><a href="#cb41-27" aria-hidden="true" tabindex="-1"></a>            threads<span class="op">[</span>i<span class="op">].</span><span class="fu">Start</span><span class="op">();</span></span>
+<span id="cb41-28"><a href="#cb41-28" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb41-29"><a href="#cb41-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-30"><a href="#cb41-30" aria-hidden="true" tabindex="-1"></a>        <span class="kw">foreach</span> <span class="op">(</span>Thread thread <span class="kw">in</span> threads<span class="op">)</span></span>
+<span id="cb41-31"><a href="#cb41-31" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb41-32"><a href="#cb41-32" aria-hidden="true" tabindex="-1"></a>            thread<span class="op">.</span><span class="fu">Join</span><span class="op">();</span></span>
+<span id="cb41-33"><a href="#cb41-33" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb41-34"><a href="#cb41-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-35"><a href="#cb41-35" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> taskTotal <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb41-36"><a href="#cb41-36" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">[]</span> tasks <span class="op">=</span> <span class="kw">new</span> Task<span class="op">[</span>Workers<span class="op">];</span></span>
+<span id="cb41-37"><a href="#cb41-37" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> Workers<span class="op">;</span> i<span class="op">++)</span></span>
+<span id="cb41-38"><a href="#cb41-38" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb41-39"><a href="#cb41-39" aria-hidden="true" tabindex="-1"></a>            tasks<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> Task<span class="op">.</span><span class="fu">Run</span><span class="op">(()</span> <span class="op">=&gt;</span></span>
+<span id="cb41-40"><a href="#cb41-40" aria-hidden="true" tabindex="-1"></a>            <span class="op">{</span></span>
+<span id="cb41-41"><a href="#cb41-41" aria-hidden="true" tabindex="-1"></a>                <span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> n <span class="op">&lt;</span> Increments<span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb41-42"><a href="#cb41-42" aria-hidden="true" tabindex="-1"></a>                <span class="op">{</span></span>
+<span id="cb41-43"><a href="#cb41-43" aria-hidden="true" tabindex="-1"></a>                    Interlocked<span class="op">.</span><span class="fu">Increment</span><span class="op">(</span><span class="kw">ref</span> taskTotal<span class="op">);</span></span>
+<span id="cb41-44"><a href="#cb41-44" aria-hidden="true" tabindex="-1"></a>                <span class="op">}</span></span>
+<span id="cb41-45"><a href="#cb41-45" aria-hidden="true" tabindex="-1"></a>            <span class="op">});</span></span>
+<span id="cb41-46"><a href="#cb41-46" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb41-47"><a href="#cb41-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-48"><a href="#cb41-48" aria-hidden="true" tabindex="-1"></a>        Task<span class="op">.</span><span class="fu">WaitAll</span><span class="op">(</span>tasks<span class="op">);</span></span>
+<span id="cb41-49"><a href="#cb41-49" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-50"><a href="#cb41-50" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">ThreadTaskReport</span><span class="op">(</span></span>
+<span id="cb41-51"><a href="#cb41-51" aria-hidden="true" tabindex="-1"></a>            threadTotal<span class="op">,</span></span>
+<span id="cb41-52"><a href="#cb41-52" aria-hidden="true" tabindex="-1"></a>            taskTotal<span class="op">,</span></span>
+<span id="cb41-53"><a href="#cb41-53" aria-hidden="true" tabindex="-1"></a>            threads<span class="op">.</span><span class="fu">All</span><span class="op">(</span>thread <span class="op">=&gt;</span> <span class="op">!</span>thread<span class="op">.</span><span class="fu">IsAlive</span><span class="op">),</span></span>
+<span id="cb41-54"><a href="#cb41-54" aria-hidden="true" tabindex="-1"></a>            tasks<span class="op">.</span><span class="fu">All</span><span class="op">(</span>task <span class="op">=&gt;</span> task<span class="op">.</span><span class="fu">IsCompleted</span><span class="op">));</span></span>
+<span id="cb41-55"><a href="#cb41-55" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb41-56"><a href="#cb41-56" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>ThreadTaskCompareTests.cs</code>:</p>
+<div class="sourceCode" id="cb42"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice06<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ThreadTaskCompareTests</span>
+<span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_ItogiSovpadayut</span><span class="op">()</span></span>
+<span id="cb42-7"><a href="#cb42-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb42-8"><a href="#cb42-8" aria-hidden="true" tabindex="-1"></a>        ThreadTaskReport report <span class="op">=</span> ThreadTaskCompare<span class="op">.</span><span class="fu">Run</span><span class="op">();</span></span>
+<span id="cb42-9"><a href="#cb42-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb42-10"><a href="#cb42-10" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">100</span>_000<span class="op">,</span> report<span class="op">.</span><span class="fu">ThreadTotal</span><span class="op">);</span></span>
+<span id="cb42-11"><a href="#cb42-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">100</span>_000<span class="op">,</span> report<span class="op">.</span><span class="fu">TaskTotal</span><span class="op">);</span></span>
+<span id="cb42-12"><a href="#cb42-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb42-13"><a href="#cb42-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb42-14"><a href="#cb42-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb42-15"><a href="#cb42-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Run_VsePotokiIZadachiZaversheny</span><span class="op">()</span></span>
+<span id="cb42-16"><a href="#cb42-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb42-17"><a href="#cb42-17" aria-hidden="true" tabindex="-1"></a>        ThreadTaskReport report <span class="op">=</span> ThreadTaskCompare<span class="op">.</span><span class="fu">Run</span><span class="op">();</span></span>
+<span id="cb42-18"><a href="#cb42-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb42-19"><a href="#cb42-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>report<span class="op">.</span><span class="fu">AllThreadsFinished</span><span class="op">);</span></span>
+<span id="cb42-20"><a href="#cb42-20" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">True</span><span class="op">(</span>report<span class="op">.</span><span class="fu">AllTasksFinished</span><span class="op">);</span></span>
+<span id="cb42-21"><a href="#cb42-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb42-22"><a href="#cb42-22" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb43"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a>ThreadTaskReport report <span class="op">=</span> ThreadTaskCompare<span class="op">.</span><span class="fu">Run</span><span class="op">();</span></span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;Thread: {report.ThreadTotal}, Task: {report.TaskTotal}&quot;</span><span class="op">);</span></span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;все потоки завершены: {report.AllThreadsFinished}, &quot;</span></span>
+<span id="cb43-6"><a href="#cb43-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">+</span> $<span class="st">&quot;все задачи: {report.AllTasksFinished}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Запустите тесты и программу.</p>
+<p><strong>Ожидаемый вывод.</strong> Тесты:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    17, Skipped:     0, Total:    17</code></pre>
+<p>Программа добавляет строки:</p>
+<pre class="text"><code>Thread: 100000, Task: 100000
+все потоки завершены: True, все задачи: True</code></pre>
+<p><strong>Проверка.</strong> Оба итога равны 100000, потому что 4 исполнителя сделали по 25000 атомарных инкрементов. Флаги завершения доказаны через <code>IsAlive</code> для потоков и <code>IsCompleted</code> для задач, а не через доверие к <code>Join</code> и <code>WaitAll</code> в одиночку. Полный прогон:</p>
+<figure>
+<img src="assets/screenshots/3-p6/step08-final.png" alt="Итоговый прогон всех тестов" />
+<figcaption aria-hidden="true">Итоговый прогон всех тестов</figcaption>
+</figure>
+<p><strong>Скриншот.</strong> Итоговый прогон <code>dotnet test</code> в каталоге решения.</p>
+<p><strong>Если пошло не так.</strong> Если итог меньше 100000, проверьте, что каждый поток и каждая задача получают свой экземпляр счётчика через <code>Interlocked</code> и что <code>Join</code> или <code>WaitAll</code> вызываются до чтения итогов. Не используйте <code>IsAlive</code> сразу после <code>Start</code> как признак завершения: поток ещё может быть жив.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Общий контракт один: в <code>ThreadTaskCompare</code> замените константы <code>Workers</code> и <code>Increments</code>, а в <code>TaskBatch.RunSums</code> — диапазоны трёх задач. Счётчики под <code>Interlocked</code>, <code>lock</code> и <code>Mutex</code> должны дать одинаковый итог, равный произведению числа потоков на число инкрементов. Суммы задач зависят от диапазонов. Эталон соответствует варианту 1.</p>
+<table>
+<colgroup>
+<col style="width: 7%" />
+<col style="width: 19%" />
+<col style="width: 50%" />
+<col style="width: 23%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Данные</th>
+<th>Приёмочный критерий</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>4 потока × 25 000; Task: 1–10, 11–20, 21–30</td>
+<td>Interlocked, lock, Mutex: 100 000; Task: 55, 155, 255</td>
+<td>Учебный пример</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>2 потока × 30 000; Task: 1–100, 101–200, 201–300</td>
+<td>Interlocked, lock, Mutex: 60 000; Task: 5050, 15050, 25050</td>
+<td>Журнал заявок</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>3 потока × 20 000; Task: 5–15, 16–26, 27–37</td>
+<td>Interlocked, lock, Mutex: 60 000; Task: 110, 231, 352</td>
+<td>Счётчик обращений</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>4 потока × 10 000; Task: 1–50, 51–100, 101–150</td>
+<td>Interlocked, lock, Mutex: 40 000; Task: 1275, 3775, 6275</td>
+<td>Аудит входов</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>5 потоков × 20 000; Task: 10–20, 21–31, 32–42</td>
+<td>Interlocked, lock, Mutex: 100 000; Task: 165, 286, 407</td>
+<td>Очередь событий</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>8 потоков × 12 500; Task: 100–200, 201–300, 301–400</td>
+<td>Interlocked, lock, Mutex: 100 000; Task: 15150, 25050, 35050</td>
+<td>Сканер портов</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>2 потока × 50 000; Task: 2–4, 5–7, 8–10</td>
+<td>Interlocked, lock, Mutex: 100 000; Task: 9, 18, 27</td>
+<td>Проверка паролей</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>3 потока × 15 000; Task: 1–9, 10–18, 19–27</td>
+<td>Interlocked, lock, Mutex: 45 000; Task: 45, 126, 207</td>
+<td>Журнал ошибок</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>6 потоков × 10 000; Task: 11–20, 21–30, 31–40</td>
+<td>Interlocked, lock, Mutex: 60 000; Task: 155, 255, 355</td>
+<td>Мониторинг узла</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>4 потока × 20 000; Task: 100–110, 111–120, 121–130</td>
+<td>Interlocked, lock, Mutex: 80 000; Task: 1155, 1155, 1255</td>
+<td>Сбор метрик</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>5 потоков × 10 000; Task: 1–20, 21–40, 41–60</td>
+<td>Interlocked, lock, Mutex: 50 000; Task: 210, 610, 1010</td>
+<td>Резервное копирование</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>2 потока × 40 000; Task: 31–40, 41–50, 51–60</td>
+<td>Interlocked, lock, Mutex: 80 000; Task: 355, 455, 555</td>
+<td>Проверка целостности</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>10 потоков × 10 000; Task: 1–5, 6–10, 11–15</td>
+<td>Interlocked, lock, Mutex: 100 000; Task: 15, 40, 65</td>
+<td>Нагрузочный тест</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>3 потока × 30 000; Task: 70–80, 81–90, 91–100</td>
+<td>Interlocked, lock, Mutex: 90 000; Task: 825, 855, 955</td>
+<td>Обработка пакетов</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>7 потоков × 10 000; Task: 1000–1010, 1011–1020, 1021–1030</td>
+<td>Interlocked, lock, Mutex: 70 000; Task: 11055, 10155, 10255</td>
+<td>Инвентаризация</td>
+</tr>
+</tbody>
+</table>
+<p>Для варианта 10 суммы второй и третьей задач совпадают: 111 + 120 и 121 + 130 дают по 1155. Это не ошибка, а повод проверить, что вы не перепутали диапазоны местами.</p>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 58%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Сборка решения без ошибок и предупреждений</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Все 17 тестов проходят</td>
+<td>20</td>
+</tr>
+<tr class="odd">
+<td>Поток создан через Thread, запущен Start и завершён Join</td>
+<td>8</td>
+</tr>
+<tr class="even">
+<td>ThreadState сравнивается через маску, IsAlive проверен после Join</td>
+<td>8</td>
+</tr>
+<tr class="odd">
+<td>IsBackground и Priority настроены до Start</td>
+<td>7</td>
+</tr>
+<tr class="even">
+<td>Гонка воспроизведена, Interlocked устраняет потери</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>lock защищает счётчик, Monitor.Wait вызван в while</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Mutex освобождён в finally, реентерабельность показана</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Task.Run и Task.WaitAll работают в пуле потоков</td>
+<td>7</td>
+</tr>
+<tr class="even">
+<td>Thread и Task сравнены, завершение всех работ проверено</td>
+<td>5</td>
+</tr>
+<tr class="odd">
+<td>Вариант бригады выполнен и оформлен</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td><strong>Итого</strong></td>
+<td><strong>100</strong></td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Что делает <code>Start()</code> и зачем нужен <code>Join()</code>?</li>
+<li>Почему <code>ThreadState</code> сравнивают через маску, а не строкой?</li>
+<li>Чем фоновый поток отличается от переднего?</li>
+<li>Почему <code>counter++</code> теряет обновления при работе нескольких потоков?</li>
+<li>Чем <code>Interlocked</code> отличается от <code>lock</code>?</li>
+<li>Зачем <code>Monitor.Wait</code> вызывают в цикле <code>while</code>?</li>
+<li>Чем <code>Task.Run</code> отличается от <code>new Thread</code>?</li>
+</ol>
+<h2 id="ответы-на-контрольные-вопросы">Ответы на контрольные вопросы</h2>
+<ol type="1">
+<li><code>Start()</code> переводит поток из состояния <code>Unstarted</code> в выполнение. <code>Join()</code> блокирует вызывающий поток до завершения этого потока, поэтому после него результат работы гарантированно виден.</li>
+<li><code>ThreadState</code> — это набор флагов (<code>Unstarted</code>, <code>Running</code>, <code>WaitSleepJoin</code>, <code>Stopped</code> и другие). Поток может одновременно иметь несколько флагов, поэтому проверяют <code>(state &amp; ThreadState.WaitSleepJoin)    != 0</code>, а не равенство одному значению.</li>
+<li>Фоновый поток не удерживает процесс от завершения: когда все передние потоки закончились, программа выйдет и прервёт фоновые. Передний поток процесс обязан дождаться.</li>
+<li><code>counter++</code> состоит из чтения, сложения и записи. Два потока могут прочитать одно старое значение, оба прибавить единицу и записать один и тот же результат: одно обновление потеряется.</li>
+<li><code>Interlocked</code> выполняет одну атомарную операцию над переменной без блокировки. <code>lock</code> защищает целую критическую секцию, может охватывать несколько операций и работает с любым объектом-замком.</li>
+<li><code>Monitor.Wait</code> может проснуться не только от нужного условия: среда выполнения не гарантирует, что после пробуждения условие всё ещё истинно. Цикл <code>while</code> заставляет проверить его заново и при необходимости уснуть опять.</li>
+<li><code>new Thread</code> создаёт отдельный поток операционной системы. <code>Task.Run</code> ставит работу в очередь пула потоков, который переиспользует уже созданные потоки и умеет возвращать результат через <code>Result</code>.</li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Решение лежит в <code>solutions/practice-06</code> и собирается командой <code>dotnet build</code>.</li>
+<li>Тестовый проект ссылается на консольный, все 17 тестов проходят.</li>
+<li>Скриншоты лежат в <code>course/chapter-03/assets/screenshots/3-p6</code>.</li>
+<li>Каталоги <code>bin</code> и <code>obj</code> не коммитятся.</li>
+<li>Вариант бригады указан в отчёте, итоговые числа совпадают с таблицей.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>Лекция «Процессы и потоки» (<code>course/chapter-03/lecture-04.md</code>).</li>
+<li>Документация <code>Thread</code>: https://learn.microsoft.com/dotnet/api/system.threading.thread</li>
+<li>Документация <code>ThreadState</code>: https://learn.microsoft.com/dotnet/api/system.threading.threadstate</li>
+<li>Документация <code>Interlocked</code>: https://learn.microsoft.com/dotnet/api/system.threading.interlocked</li>
+<li>Документация <code>Monitor</code>: https://learn.microsoft.com/dotnet/api/system.threading.monitor</li>
+<li>Документация <code>Mutex</code>: https://learn.microsoft.com/dotnet/api/system.threading.mutex</li>
+<li>Документация <code>Task</code>: https://learn.microsoft.com/dotnet/api/system.threading.tasks.task</li>
+<li>Основы управляемых потоков: https://learn.microsoft.com/dotnet/standard/threading/managed-threading-basics</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

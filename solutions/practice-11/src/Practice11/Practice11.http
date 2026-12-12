@@ -1,0 +1,6 @@
+@Practice11_HostAddress = http://localhost:5260
+
+GET {{Practice11_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

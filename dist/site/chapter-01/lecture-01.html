@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Основы C# и .NET, типы данных</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="основы-c-и-.net-типы-данных">Основы C# и .NET: типы данных</h1>
+<p><strong>Цель лекции:</strong> после занятия вы сможете объяснить, как исходник на C# превращается в работающую программу, осознанно выбрать тип для задачи и предсказать результат преобразования, включая переполнение и потерю точности.</p>
+<p><strong>Аудитория:</strong> 3 курс, группа ИБ-243. Это первое занятие по C#, поэтому предполагается только базовое умение работать с файлами и терминалом.</p>
+<h2 id="план-лекции">План лекции</h2>
+<ol type="1">
+<li>Что такое .NET и как выполняется программа</li>
+<li>Первый проект: от исходника до запуска</li>
+<li>Значимые и ссылочные типы</li>
+<li>Встроенные типы и их диапазоны</li>
+<li>Преобразования типов и переполнение</li>
+<li>Строки, интерполяция и культура</li>
+<li>null, nullable-типы и типичные ошибки</li>
+</ol>
+<h2 id="что-такое-.net-и-как-выполняется-программа">1. Что такое .NET и как выполняется программа</h2>
+<p>Вы набираете <code>dotnet run</code>, и в терминале появляется строка. Между нажатием Enter и этой строкой успевает поработать несколько разных программ. Если не представлять их роли, то ошибки вроде «dotnet не найден» или «не найдена подходящая среда выполнения» выглядят как случайные поломки.</p>
+<p><strong>.NET</strong> (произносят «дотнет») — платформа для разработки и запуска программ. В ней три крупные части. Среда выполнения (runtime) исполняет готовые программы. Библиотека классов (Base Class Library, BCL) даёт готовые типы: строки, файлы, коллекции, работу с сетью. Набор инструментов (SDK) добавляет компилятор и команды <code>dotnet</code>.</p>
+<p>Компилятор C# (его имя — Roslyn) не превращает ваш текст сразу в машинные команды. Он переводит его в промежуточный язык IL (Intermediate Language) и кладёт рядом метаданные: описание типов, методов и ссылок между ними. Вместе IL и метаданные образуют сборку (assembly) — файл <code>.dll</code> или <code>.exe</code>.</p>
+<p>При запуске в дело вступает CLR (Common Language Runtime). Она загружает сборку, проверяет типы и передаёт IL JIT-компилятору (Just-In-Time). JIT переводит метод в машинный код в момент первого вызова. Поэтому одна и та же сборка идёт и на Windows, и на Linux: машинный код создаётся уже на месте.</p>
+<figure>
+<img src="assets/diagrams/1-l1/compile-pipeline.svg" alt="Путь исходника C# до процессора: Roslyn собирает IL, CLR и JIT исполняют его" />
+<figcaption aria-hidden="true">Путь исходника C# до процессора: Roslyn собирает IL, CLR и JIT исполняют его</figcaption>
+</figure>
+<p><em>Рисунок 1. Сборка и запуск программы на C#.</em></p>
+<p>Такой код называют управляемым (managed). CLR следит за границами массивов, освобождает память сборщиком мусора (garbage collector, GC) и обрабатывает исключения. Неуправляемый код (например, вызов библиотеки на C) этих проверок лишён, и за безопасность отвечает уже программист.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Привет от .NET!&quot;</span><span class="op">);</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>RuntimeInformation<span class="op">.</span><span class="fu">FrameworkDescription</span><span class="op">);</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Версия среды: {Environment.Version}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- runtime
+Привет от .NET!
+.NET &lt;версия&gt;
+Версия среды: &lt;версия&gt;</code></pre>
+<p><code>RuntimeInformation</code> живёт в пространстве имён <code>System.Runtime.InteropServices</code>, поэтому в реальном файле нужен ещё <code>using System.Runtime.InteropServices;</code>. Свойство <code>FrameworkDescription</code> сообщает, какая реализация .NET работает, а <code>Environment.Version</code> — версию среды выполнения. Числа могут отличаться на другом компьютере: это нормально, версия зависит от установленного SDK.</p>
+<p><strong>Типичная ошибка.</strong> Путать SDK и runtime. Студент ставит SDK на учебный ноутбук и удивляется, почему на другой машине программа не стартует: там может быть только runtime, без компилятора. Для запуска готовой сборки нужен runtime, для сборки и <code>dotnet run</code> — SDK.</p>
+<p><strong>Проверьте себя.</strong> Чем SDK отличается от runtime? &gt; <strong>Ответ:</strong> SDK нужен разработчику: в нём компилятор и команды сборки. &gt; Runtime нужен пользователю: он только исполняет готовую программу. Обычно &gt; SDK включает runtime внутрь себя.</p>
+<p>Связь с практикой: на практических занятиях вы будете запускать <code>dotnet run</code>, и понимание цепочки поможет читать сообщения сборки и запуска.</p>
+<h2 id="первый-проект-от-исходника-до-запуска">2. Первый проект: от исходника до запуска</h2>
+<p>В отличие от одиночного файла со скриптом, программа на C# живёт в проекте. Проект связывает исходники, настройки и зависимости, а команда <code>dotnet</code> собирает из него сборку. Разберём минимальный набор файлов, чтобы не лечить ошибки вида «не найден проект» догадками.</p>
+<p><strong>Проект</strong> (project) — это каталог с файлом <code>.csproj</code> и исходниками. Файл <code>.csproj</code> — обычный XML: в нём указано, под какую версию .NET собирать, какой это тип программы и какие пакеты подключены. Несколько проектов объединяют решением (solution) с расширением <code>.sln</code> или <code>.slnx</code>, но для первой программы решение не нужно.</p>
+<p>Создадим проект командой <code>dotnet new console -o demo</code>. Шаблон <code>console</code> положит в каталог <code>demo</code> два файла: <code>demo.csproj</code> и <code>Program.cs</code>. Запуск: <code>dotnet run --project demo</code>. Эта команда делает три вещи подряд: восстанавливает зависимости (restore), собирает проект (build) и запускает результат.</p>
+<p>Ключевые поля файла проекта выглядят так.</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode xml"><code class="sourceCode xml"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">Project</span><span class="ot"> Sdk=</span><span class="st">&quot;Microsoft.NET.Sdk&quot;</span>&gt;</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  &lt;<span class="kw">PropertyGroup</span>&gt;</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">OutputType</span>&gt;Exe&lt;/<span class="kw">OutputType</span>&gt;</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">TargetFramework</span>&gt;net10.0&lt;/<span class="kw">TargetFramework</span>&gt;</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">ImplicitUsings</span>&gt;enable&lt;/<span class="kw">ImplicitUsings</span>&gt;</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">Nullable</span>&gt;enable&lt;/<span class="kw">Nullable</span>&gt;</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>  &lt;/<span class="kw">PropertyGroup</span>&gt;</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">Project</span>&gt;</span></code></pre></div>
+<p><code>OutputType</code> говорит, что это исполняемая программа. <code>TargetFramework</code> задаёт версию .NET; число у вас может быть другим, его подсказывает <code>dotnet --version</code>. <code>ImplicitUsings</code> подключает частые пространства имён автоматически. <code>Nullable</code> включает проверку ссылок на null на этапе компиляции, о ней поговорим в седьмом разделе.</p>
+<p>В C# 9 и новее можно писать без класса и метода <code>Main</code>: это так называемые top-level statements (операторы верхнего уровня). Компилятор сам заворачивает их в точку входа, поэтому файл <code>Program.cs</code> начинается прямо с кода.</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Привет, мир!&quot;</span><span class="op">);</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> answer <span class="op">=</span> <span class="dv">6</span> <span class="op">*</span> <span class="dv">7</span><span class="op">;</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;6 × 7 = {answer}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- hello
+Привет, мир!
+6 × 7 = 42</code></pre>
+<p>Разберём построчно. <code>Console.WriteLine</code> выводит строку и переходит на новую. <code>int answer = 6 * 7;</code> объявляет переменную типа <code>int</code> и присваивает ей 42; <code>int</code> — это 32-битное целое, его диапазон мы разберём в четвёртом разделе. Конструкция <code>$"6 × 7 = {answer}"</code> называется интерполяцией строки: всё, что стоит в фигурных скобках, подставляется как значение, а не печатается буквально.</p>
+<p>Каталоги <code>bin</code> и <code>obj</code> появляются после сборки и хранят промежуточные файлы. <code>bin</code> содержит готовые сборки, <code>obj</code> — временные артефакты restore и компиляции. Их не коммитят в репозиторий: они полностью воспроизводятся из исходников.</p>
+<p><strong>Типичная ошибка.</strong> Запускать <code>dotnet run</code> из корня, где лежит несколько проектов: команда не понимает, какой выбрать, и завершается с <code>MSB1011</code>. Второй частый вариант — править файл в <code>bin</code>, а не <code>Program.cs</code>: изменения «исчезают» при следующей сборке.</p>
+<p><strong>Проверьте себя.</strong> Что делает <code>dotnet run</code> сверх <code>dotnet build</code>? &gt; <strong>Ответ:</strong> <code>dotnet run</code> сначала собирает проект, а затем запускает &gt; получившуюся программу. <code>dotnet build</code> только собирает и не запускает.</p>
+<h2 id="значимые-и-ссылочные-типы">3. Значимые и ссылочные типы</h2>
+<p>Вчера вы поменяли один элемент массива, а «старый» массив тоже изменился. Или наоборот: изменили копию числа, а исходная переменная осталась прежней. Причина в одном различии, которое стоит понять раз и навсегда: одни переменные хранят само значение, другие — ссылку на объект в памяти.</p>
+<p>Все типы C# делятся на значимые (value types) и ссылочные (reference types). Переменная значимого типа содержит само значение. Переменная ссылочного типа содержит ссылку: адрес объекта в управляемой куче. При присваивании значимого типа копируется значение, при присваивании ссылочного — копируется ссылка, а объект остаётся один.</p>
+<p>К значимым типам относятся структуры (<code>struct</code>), перечисления (<code>enum</code>), простые типы вроде <code>int</code>, <code>double</code>, <code>bool</code>, <code>char</code>, кортежи значений и <code>Nullable&lt;T&gt;</code>. К ссылочным — классы (<code>class</code>), интерфейсы, делегаты, массивы и <code>string</code>. Записи бывают обоих видов: <code>record class</code> — ссылочный тип, <code>record struct</code> — значимый.</p>
+<p>Где что лежит? Значение находится там, где объявлена переменная: локальная переменная обычно на стеке, поле объекта — внутри этого объекта в куче. Объект ссылочного типа всегда в управляемой куче, а в переменной лежит короткая ссылка на него. Кучу чистит сборщик мусора: когда на объект больше никто не ссылается, память может быть освобождена.</p>
+<figure>
+<img src="assets/diagrams/1-l1/value-reference.svg" alt="Значимый тип копирует значение, ссылочный копирует ссылку на один объект" />
+<figcaption aria-hidden="true">Значимый тип копирует значение, ссылочный копирует ссылку на один объект</figcaption>
+</figure>
+<p><em>Рисунок 2. Что копируется при присваивании.</em></p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> a <span class="op">=</span> <span class="dv">10</span><span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> b <span class="op">=</span> a<span class="op">;</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>b <span class="op">=</span> <span class="dv">20</span><span class="op">;</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;a = {a}, b = {b}&quot;</span><span class="op">);</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span><span class="op">[]</span> first <span class="op">=</span> <span class="op">{</span> <span class="dv">1</span><span class="op">,</span> <span class="dv">2</span><span class="op">,</span> <span class="dv">3</span> <span class="op">};</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span><span class="op">[]</span> second <span class="op">=</span> first<span class="op">;</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>second<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">=</span> <span class="dv">99</span><span class="op">;</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;first[0] = {first[0]}, second[0] = {second[0]}&quot;</span><span class="op">);</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="dt">object</span> boxed <span class="op">=</span> a<span class="op">;</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> unboxed <span class="op">=</span> <span class="op">(</span><span class="dt">int</span><span class="op">)</span>boxed<span class="op">;</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;boxed = {boxed}, unboxed = {unboxed}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- value-ref
+a = 10, b = 20
+first[0] = 99, second[0] = 99
+boxed = 10, unboxed = 10</code></pre>
+<p>Первые три строки: <code>b = a</code> скопировал число 10, а <code>b = 20</code> изменил только копию. Поэтому <code>a</code> остался равен 10. Следующие строки: <code>second = first</code> скопировал ссылку, а не массив. Обе переменные указывают на один объект, и запись <code>second[0] = 99</code> видна через <code>first[0]</code>.</p>
+<p>Последний фрагмент показывает упаковку (boxing). При <code>object boxed = a</code> число копируется в кучу и заворачивается в объект. Обратная операция <code>(int)boxed</code> распаковывает копию. Упаковка удобна для хранения разнородных значений, но стоит выделения памяти и копирования.</p>
+<p><strong>Типичная ошибка.</strong> Считать, что <code>int[] copy = first;</code> создаёт копию массива. Это копия ссылки. Настоящая копия делается, например, так: <code>int[] copy = (int[])first.Clone();</code> или <code>int[] copy = first.ToArray();</code>.</p>
+<p><strong>Проверьте себя.</strong> Почему <code>string</code> ведёт себя «как значение», хотя это ссылочный тип? &gt; <strong>Ответ:</strong> строки неизменяемы: любая операция создаёт новую строку, а не &gt; меняет старую. К тому же оператор <code>==</code> у <code>string</code> сравнивает содержимое, а не &gt; ссылки, поэтому разница не видна.</p>
+<h2 id="встроенные-типы-и-их-диапазоны">4. Встроенные типы и их диапазоны</h2>
+<p>Программа складывает деньги в <code>double</code> и в отчёте появляется расхождение в копейку. Счётчик переполняется и становится отрицательным. Обе ошибки родом из одного решения: тип выбран «на глаз», без учёта диапазона и точности.</p>
+<p>У каждого типа есть диапазон значений и точность. Целые типы хранят точное значение, плавающие жертвуют точностью ради диапазона, <code>decimal</code> хранит точные десятичные дроби. Выбор типа — это ответ на два вопроса: какие значения будут и нужна ли точность.</p>
+<p>Основные типы собраны в таблице.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Тип</th>
+<th>Размер</th>
+<th>Что хранит</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>sbyte</code></td>
+<td>1 байт</td>
+<td>целое от -128 до 127</td>
+</tr>
+<tr class="even">
+<td><code>byte</code></td>
+<td>1 байт</td>
+<td>целое от 0 до 255</td>
+</tr>
+<tr class="odd">
+<td><code>short</code></td>
+<td>2 байта</td>
+<td>целое от -32768 до 32767</td>
+</tr>
+<tr class="even">
+<td><code>ushort</code></td>
+<td>2 байта</td>
+<td>целое от 0 до 65535</td>
+</tr>
+<tr class="odd">
+<td><code>int</code></td>
+<td>4 байта</td>
+<td>целое от -2147483648 до 2147483647</td>
+</tr>
+<tr class="even">
+<td><code>uint</code></td>
+<td>4 байта</td>
+<td>целое от 0 до 4294967295</td>
+</tr>
+<tr class="odd">
+<td><code>long</code></td>
+<td>8 байт</td>
+<td>целое примерно до ±9.2·10^18</td>
+</tr>
+<tr class="even">
+<td><code>ulong</code></td>
+<td>8 байт</td>
+<td>целое от 0 до примерно 1.8·10^19</td>
+</tr>
+<tr class="odd">
+<td><code>float</code></td>
+<td>4 байта</td>
+<td>плавающее, около 7 значащих цифр</td>
+</tr>
+<tr class="even">
+<td><code>double</code></td>
+<td>8 байт</td>
+<td>плавающее, 15–17 значащих цифр</td>
+</tr>
+<tr class="odd">
+<td><code>decimal</code></td>
+<td>16 байт</td>
+<td>десятичное, 28–29 значащих цифр</td>
+</tr>
+<tr class="even">
+<td><code>char</code></td>
+<td>2 байта</td>
+<td>одна кодовая единица UTF-16</td>
+</tr>
+<tr class="odd">
+<td><code>bool</code></td>
+<td>1 байт</td>
+<td><code>true</code> или <code>false</code></td>
+</tr>
+</tbody>
+</table>
+<p>Целые типы хранятся в дополнительном коде (two’s complement). У <code>int</code> 32 бита, поэтому различных значений 2^32: половина отрицательных, половина неотрицательных. <code>long</code> — тот же принцип с 64 битами. <code>char</code> хранит не «букву», а кодовую единицу UTF-16: русская буква занимает одну единицу, а эмодзи может занять две, и тогда <code>Length</code> строки будет равен двум.</p>
+<p><code>double</code> соответствует стандарту IEEE 754 (binary64). Он хранит число в двоичной форме, поэтому 0.1 представим только приближённо. <code>decimal</code> хранит десятичную дробь с основанием 10: 0.1 для него точное число. Плата за это — размер и скорость: операции с <code>decimal</code> медленнее, чем с <code>double</code>.</p>
+<p>Литералы различаются суффиксом: <code>42</code> — <code>int</code>, <code>42L</code> — <code>long</code>, <code>42u</code> — <code>uint</code>, <code>3.14</code> — <code>double</code>, <code>3.14f</code> — <code>float</code>, <code>3.14m</code> — <code>decimal</code>, <code>'A'</code> — <code>char</code>, <code>"A"</code> — <code>string</code>. Ключевое слово <code>var</code> не создаёт «динамический» тип: компилятор выводит его из правой части выражения, и дальше переменная строго типизирована.</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;int:     {int.MinValue}..{int.MaxValue}&quot;</span><span class="op">);</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;long:    {long.MinValue}..{long.MaxValue}&quot;</span><span class="op">);</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> maxDouble <span class="op">=</span> <span class="dt">double</span><span class="op">.</span><span class="fu">MaxValue</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">ToString</span><span class="op">(</span><span class="st">&quot;E1&quot;</span><span class="op">,</span> CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">);</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;double:  {maxDouble}&quot;</span><span class="op">);</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> maxDecimal <span class="op">=</span> <span class="dt">decimal</span><span class="op">.</span><span class="fu">MaxValue</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">ToString</span><span class="op">(</span>CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">);</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;decimal: {maxDecimal}&quot;</span><span class="op">);</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;char:    0..{(int)char.MaxValue}&quot;</span><span class="op">);</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;bool:    {true} или {false}&quot;</span><span class="op">);</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;sizeof:  int={sizeof(int)}, long={sizeof(long)}&quot;</span><span class="op">);</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;sizeof:  decimal={sizeof(decimal)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- types
+int:     -2147483648..2147483647
+long:    -9223372036854775808..9223372036854775807
+double:  1.8E+308
+decimal: 79228162514264337593543950335
+char:    0..65535
+bool:    True или False
+sizeof:  int=4, long=8
+sizeof:  decimal=16
+0.1 + 0.2 == 0.3: False
+0.1 + 0.2 = 0.30000000000000004
+0.1m + 0.2m == 0.3m: True</code></pre>
+<p>Свойства <code>MinValue</code> и <code>MaxValue</code> показывают границы типа, <code>sizeof</code> возвращает размер в байтах. <code>bool</code> при выводе печатается с заглавной буквы: <code>True</code> и <code>False</code>. Дальше начинается самое важное:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="dt">double</span> tenth <span class="op">=</span> <span class="fl">0.1</span><span class="op">;</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="dt">double</span> sum <span class="op">=</span> tenth <span class="op">+</span> <span class="fl">0.2</span><span class="op">;</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;0.1 + 0.2 == 0.3: {sum == 0.3}&quot;</span><span class="op">);</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> sumText <span class="op">=</span> sum<span class="op">.</span><span class="fu">ToString</span><span class="op">(</span><span class="st">&quot;R&quot;</span><span class="op">,</span> CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">);</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;0.1 + 0.2 = {sumText}&quot;</span><span class="op">);</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a><span class="dt">decimal</span> tenthM <span class="op">=</span> <span class="fl">0.1m</span><span class="op">;</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="dt">decimal</span> sumM <span class="op">=</span> tenthM <span class="op">+</span> <span class="fl">0.2m</span><span class="op">;</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;0.1m + 0.2m == 0.3m: {sumM == 0.3m}&quot;</span><span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- types
+0.1 + 0.2 == 0.3: False
+0.1 + 0.2 = 0.30000000000000004
+0.1m + 0.2m == 0.3m: True</code></pre>
+<p><code>double</code> хранит ближайшее двоичное приближение, и сумма приближений не равна приближению 0.3. Формат <code>"R"</code> (round-trip) показывает кратчайшее представление, которое вернётся к тому же <code>double</code>: <code>0.30000000000000004</code>. У <code>decimal</code> ошибки накопления нет: <code>0.1m</code> и <code>0.2m</code> представлены точно.</p>
+<p><strong>Типичная ошибка.</strong> Сравнивать <code>double</code> через <code>==</code> и выбирать его для денег. Для денег берите <code>decimal</code>, а для сравнения вещественных чисел — допуск: <code>Math.Abs(sum - 0.3) &lt; 1e-9</code>.</p>
+<p><strong>Проверьте себя.</strong> Сколько различных значений хранит <code>byte</code>? &gt; <strong>Ответ:</strong> 256: от 0 до 255 включительно.</p>
+<h2 id="преобразования-типов-и-переполнение">5. Преобразования типов и переполнение</h2>
+<p>Калькулятор читает число из консоли, но <code>int.Parse("12x")</code> падает с <code>FormatException</code>. Счётчик в цикле после миллиарда шагов внезапно становится отрицательным. Оба сюжета про одно: значение переходит из типа в тип, и не всегда без потерь.</p>
+<p>Преобразование (conversion) меняет тип значения. Неявное (implicit) компилятор делает сам, если считает его безопасным. Явное (explicit) вы пишете сами: <code>(int)value</code>. Приведение из большего целого в меньшее или из <code>double</code> в <code>int</code> может потерять информацию, поэтому компилятор требует явности.</p>
+<p>Неявные преобразования есть между числовыми типами «шире и вместительнее»: <code>byte</code> → <code>short</code> → <code>int</code> → <code>long</code> → <code>float</code> → <code>double</code>. Осторожно: даже неявное <code>long</code> → <code>double</code> может потерять точность для больших чисел, потому что <code>double</code> хранит только 15–17 значащих цифр.</p>
+<p>Текст в число превращают тремя способами. <code>int.Parse(text)</code> бросает исключение при ошибке. <code>int.TryParse(text, out int value)</code> возвращает <code>bool</code> и не бросает исключение. <code>Convert.ToInt32(text)</code> отличается поведением с <code>null</code>: возвращает 0, тогда как <code>Parse</code> бросает <code>ArgumentNullException</code>.</p>
+<p>Переполнение (overflow) — выход за диапазон. По умолчанию арифметика непроверяемая (unchecked): результат заворачивается по модулю 2^32, и <code>int.MaxValue + 1</code> даёт <code>int.MinValue</code>. В проверяемом контексте <code>checked</code> операция бросает <code>OverflowException</code>. Важно: константные выражения вроде <code>int x = int.MaxValue + 1;</code> компилятор проверяет всегда и не соберёт программу.</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> count <span class="op">=</span> <span class="dv">42</span><span class="op">;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="dt">long</span> widened <span class="op">=</span> count<span class="op">;</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="dt">double</span> average <span class="op">=</span> <span class="fl">19.75</span><span class="op">;</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> truncated <span class="op">=</span> <span class="op">(</span><span class="dt">int</span><span class="op">)</span>average<span class="op">;</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;widened = {widened}, truncated = {truncated}&quot;</span><span class="op">);</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> max <span class="op">=</span> <span class="dt">int</span><span class="op">.</span><span class="fu">MaxValue</span><span class="op">;</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;max + 1 = {max + 1}&quot;</span><span class="op">);</span></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a><span class="kw">try</span></span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="kw">checked</span><span class="op">(</span>max <span class="op">+</span> <span class="dv">1</span><span class="op">));</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a><span class="kw">catch</span> <span class="op">(</span>OverflowException<span class="op">)</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;checked: OverflowException&quot;</span><span class="op">);</span></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> parsed <span class="op">=</span> <span class="dt">int</span><span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;123&quot;</span><span class="op">);</span></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> ok <span class="op">=</span> <span class="dt">int</span><span class="op">.</span><span class="fu">TryParse</span><span class="op">(</span><span class="st">&quot;12x&quot;</span><span class="op">,</span> <span class="kw">out</span> <span class="dt">int</span> bad<span class="op">);</span></span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;parsed = {parsed}, ok = {ok}, bad = {bad}&quot;</span><span class="op">);</span></span>
+<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a><span class="kw">try</span></span>
+<span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-25"><a href="#cb12-25" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span><span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;12x&quot;</span><span class="op">);</span></span>
+<span id="cb12-26"><a href="#cb12-26" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb12-27"><a href="#cb12-27" aria-hidden="true" tabindex="-1"></a><span class="kw">catch</span> <span class="op">(</span>FormatException<span class="op">)</span></span>
+<span id="cb12-28"><a href="#cb12-28" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-29"><a href="#cb12-29" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;int.Parse(</span><span class="sc">\&quot;</span><span class="st">12x</span><span class="sc">\&quot;</span><span class="st">): FormatException&quot;</span><span class="op">);</span></span>
+<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- conversions
+widened = 42, truncated = 19
+max + 1 = -2147483648
+checked: OverflowException
+parsed = 123, ok = False, bad = 0
+int.Parse(&quot;12x&quot;): FormatException</code></pre>
+<p><code>widened = 42</code>: значение то же, тип вместительнее. <code>truncated = 19</code>: при приведении <code>19.75</code> к <code>int</code> дробная часть отбрасывается, а не округляется. <code>max + 1</code> заворачивается в минимальное значение. В <code>checked</code> тот же расчёт попадает в исключение, и <code>catch</code> печатает сообщение.</p>
+<p><code>TryParse</code> на строке <code>"12x"</code> возвращает <code>false</code>, а в переменную <code>bad</code> кладёт 0: параметр <code>out</code> обязан быть присвоен в любом случае. <code>Parse</code> в той же ситуации бросает <code>FormatException</code>, поэтому его вызов без обработки роняет программу.</p>
+<p><strong>Типичная ошибка.</strong> Писать <code>int.Parse(Console.ReadLine())</code> без проверки. Ввод пользователя всегда может быть пустым или нечисловым. Для интерактивного ввода берите <code>TryParse</code> и отдельно сообщайте об ошибке.</p>
+<p><strong>Проверьте себя.</strong> Чему равны <code>(int)2.9</code> и <code>(int)(-2.9)</code>? &gt; <strong>Ответ:</strong> 2 и -2. Приведение отбрасывает дробную часть, то есть округляет &gt; к нулю, а не к меньшему числу.</p>
+<h2 id="строки-интерполяция-и-культура">6. Строки, интерполяция и культура</h2>
+<p>Вы читаете из файла <code>3,14</code>, получаете 314 и не понимаете, откуда взялось число в сто раз больше. Или склеиваете строку в цикле на сто тысяч итераций и ждёте результат минуту. Строки и культура объясняют оба случая.</p>
+<p><code>string</code> — ссылочный, но неизменяемый (immutable) тип. Любая операция — конкатенация, замена, обрезка — не меняет старую строку, а создаёт новую. Поэтому <code>s += "x"</code> в цикле на каждой итерации копирует всё накопленное содержимое, и суммарная работа растёт как квадрат числа итераций. Для многих изменений есть <code>StringBuilder</code>: он держит буфер и дописывает в него без копирования всей строки.</p>
+<p>Интерполяция <code>$"текст {выражение}"</code> подставляет значения и по умолчанию форматирует их в текущей культуре (CurrentCulture). Культура задаёт десятичный разделитель, разделитель групп, валюту и формат дат. В русской культуре <code>ru-RU</code> дробная часть отделяется запятой, в инвариантной (InvariantCulture) — точкой. Для машинных форматов (JSON, CSV, имена файлов, протоколы) используют инвариантную культуру, для показа пользователю — текущую.</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> s <span class="op">=</span> <span class="st">&quot;C#&quot;</span><span class="op">;</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>s <span class="op">+=</span> <span class="st">&quot; и .NET&quot;</span><span class="op">;</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>s<span class="op">);</span></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> greeting <span class="op">=</span> <span class="st">&quot;Привет&quot;</span><span class="op">;</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Длина «{greeting}»: {greeting.Length}&quot;</span><span class="op">);</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> builder <span class="op">=</span> <span class="kw">new</span> <span class="fu">StringBuilder</span><span class="op">();</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a><span class="kw">for</span> <span class="op">(</span><span class="dt">int</span> n <span class="op">=</span> <span class="dv">1</span><span class="op">;</span> n <span class="op">&lt;=</span> <span class="dv">3</span><span class="op">;</span> n<span class="op">++)</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>    builder<span class="op">.</span><span class="fu">Append</span><span class="op">(</span>n<span class="op">).</span><span class="fu">Append</span><span class="op">(</span><span class="ch">&#39; &#39;</span><span class="op">);</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>builder<span class="op">.</span><span class="fu">ToString</span><span class="op">().</span><span class="fu">TrimEnd</span><span class="op">());</span></span>
+<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a><span class="dt">double</span> pi <span class="op">=</span> Math<span class="op">.</span><span class="fu">PI</span><span class="op">;</span></span>
+<span id="cb14-16"><a href="#cb14-16" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>pi<span class="op">.</span><span class="fu">ToString</span><span class="op">(</span><span class="st">&quot;F2&quot;</span><span class="op">,</span> CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">));</span></span>
+<span id="cb14-17"><a href="#cb14-17" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>pi<span class="op">.</span><span class="fu">ToString</span><span class="op">(</span><span class="st">&quot;F2&quot;</span><span class="op">,</span> CultureInfo<span class="op">.</span><span class="fu">GetCultureInfo</span><span class="op">(</span><span class="st">&quot;ru-RU&quot;</span><span class="op">)));</span></span>
+<span id="cb14-18"><a href="#cb14-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-19"><a href="#cb14-19" aria-hidden="true" tabindex="-1"></a><span class="dt">double</span> ruPi <span class="op">=</span> <span class="dt">double</span><span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;3,14&quot;</span><span class="op">,</span> CultureInfo<span class="op">.</span><span class="fu">GetCultureInfo</span><span class="op">(</span><span class="st">&quot;ru-RU&quot;</span><span class="op">));</span></span>
+<span id="cb14-20"><a href="#cb14-20" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> invariantOk <span class="op">=</span> <span class="dt">double</span><span class="op">.</span><span class="fu">TryParse</span><span class="op">(</span></span>
+<span id="cb14-21"><a href="#cb14-21" aria-hidden="true" tabindex="-1"></a>    <span class="st">&quot;3,14&quot;</span><span class="op">,</span> CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">,</span> <span class="kw">out</span> <span class="dt">double</span> invariantValue<span class="op">);</span></span>
+<span id="cb14-22"><a href="#cb14-22" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb14-23"><a href="#cb14-23" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;ru: {ruPi}, invariant: {invariantOk} -&gt; {invariantValue}&quot;</span><span class="op">);</span></span>
+<span id="cb14-24"><a href="#cb14-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-25"><a href="#cb14-25" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> path <span class="op">=</span> @<span class="st">&quot;C:</span><span class="sc">\t</span><span class="st">emp</span><span class="sc">\f</span><span class="st">ile.txt&quot;</span><span class="op">;</span></span>
+<span id="cb14-26"><a href="#cb14-26" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>path<span class="op">);</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- strings
+C# и .NET
+Длина «Привет»: 6
+1 2 3
+3.14
+3,14
+ru: 3.14, invariant: True -&gt; 314
+C:\temp\file.txt</code></pre>
+<p><code>s += " и .NET"</code> создаёт новую строку и присваивает её обратно в <code>s</code>; старая строка <code>"C#"</code> остаётся неизменной, пока на неё есть ссылки. <code>greeting.Length</code> равен 6: шесть символов в слове «Привет». <code>StringBuilder</code> накопил <code>1 2 3</code>, а <code>TrimEnd</code> убрал хвостовой пробел.</p>
+<p>Формат <code>"F2"</code> даёт два знака после разделителя, и разделитель зависит от культуры: <code>3.14</code> для инвариантной и <code>3,14</code> для русской. Последний пример — самый коварный: строка <code>"3,14"</code> в русской культуре читается как 3.14, а в инвариантной запятая считается разделителем групп, и получается 314. <code>TryParse</code> при этом возвращает <code>true</code>: ошибки формата нет, просто число понято по-другому.</p>
+<p><strong>Типичная ошибка.</strong> Вызывать <code>double.Parse(text)</code> без культуры при разборе файлов и сетевых данных. Явно указывайте культуру: <code>double.Parse(text, CultureInfo.InvariantCulture)</code> для машинного формата.</p>
+<p><strong>Проверьте себя.</strong> Почему <code>s += "a"</code> в цикле на 100 000 итераций работает медленно? &gt; <strong>Ответ:</strong> каждая итерация создаёт новую строку и копирует в неё всё &gt; предыдущее содержимое. Суммарный объём копирования растёт квадратично, а &gt; <code>StringBuilder</code> дописывает в буфер и делает это за линейное время.</p>
+<h2 id="null-nullable-типы-и-типичные-ошибки">7. null, nullable-типы и типичные ошибки</h2>
+<p>Самое частое исключение у начинающих выглядит так: <code>NullReferenceException: Object reference not set to an instance of an object</code>. В нём не сказано, какая переменная была null, поэтому разбираться приходится по стектрейсу. Понимание, откуда берётся null, экономит часы отладки.</p>
+<p><code>null</code> означает отсутствие значения. Значимый тип не может быть null: <code>int</code> всегда имеет число. Если «нет значения» нужно выразить и для числа, используют <code>Nullable&lt;T&gt;</code>, сокращённо <code>int?</code>: это структура с флагом <code>HasValue</code> и значением <code>Value</code>. Ссылочные типы допускают null по своей природе.</p>
+<p>Начиная с C# 8 включены nullable reference types (NRT): <code>string?</code> означает «строка может быть null», <code>string</code> — «по контракту не должна». Это статическая проверка: компилятор предупреждает, но не запрещает собрать программу. Оператор <code>!</code> («null-forgiving») отключает предупреждение и ничего не проверяет в момент выполнения. Если значение всё-таки null, <code>name!.Length</code> упадёт с <code>NullReferenceException</code> точно так же, как <code>name.Length</code>.</p>
+<p>Безопасные операции: <code>?.</code> вызывает член только при ненулевом получателе и возвращает null иначе; <code>??</code> подставляет запасное значение; <code>??=</code> присваивает, только если переменная null. Для значимых типов <code>default(T)</code> даёт 0, <code>false</code> или null для <code>Nullable&lt;T&gt;</code>.</p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span><span class="op">?</span> maybe <span class="op">=</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> maybeText <span class="op">=</span> maybe<span class="op">.</span><span class="fu">HasValue</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">?</span> maybe<span class="op">.</span><span class="fu">Value</span><span class="op">.</span><span class="fu">ToString</span><span class="op">()</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">:</span> <span class="st">&quot;нет значения&quot;</span><span class="op">;</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>maybeText<span class="op">);</span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>maybe <span class="op">=</span> <span class="dv">42</span><span class="op">;</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>maybe <span class="op">??</span> <span class="op">-</span><span class="dv">1</span><span class="op">);</span></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span><span class="op">?</span> text <span class="op">=</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>text<span class="op">?.</span><span class="fu">Length</span> <span class="op">??</span> <span class="dv">0</span><span class="op">);</span></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> zero <span class="op">=</span> <span class="kw">default</span><span class="op">;</span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> flag <span class="op">=</span> <span class="kw">default</span><span class="op">;</span></span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;default: int={zero}, bool={flag}&quot;</span><span class="op">);</span></span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span><span class="op">?</span> name <span class="op">=</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a><span class="kw">try</span></span>
+<span id="cb16-18"><a href="#cb16-18" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb16-19"><a href="#cb16-19" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>name<span class="op">!.</span><span class="fu">Length</span><span class="op">);</span></span>
+<span id="cb16-20"><a href="#cb16-20" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb16-21"><a href="#cb16-21" aria-hidden="true" tabindex="-1"></a><span class="kw">catch</span> <span class="op">(</span>NullReferenceException<span class="op">)</span></span>
+<span id="cb16-22"><a href="#cb16-22" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb16-23"><a href="#cb16-23" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;NullReferenceException на name!.Length&quot;</span><span class="op">);</span></span>
+<span id="cb16-24"><a href="#cb16-24" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<pre class="text"><code>$ dotnet run -c Release --no-build -- null
+нет значения
+42
+0
+default: int=0, bool=False
+NullReferenceException на name!.Length</code></pre>
+<p><code>maybe</code> равен null, поэтому <code>HasValue</code> равно <code>false</code> и печатается текст. После <code>maybe = 42</code> оператор <code>??</code> возвращает само число, а не запасное -1. Для <code>text?.Length</code> получатель null, результат тоже null, и <code>?? 0</code> даёт 0. <code>default</code> для <code>int</code> равен 0, для <code>bool</code> — <code>false</code>. В последнем фрагменте <code>!</code> лишь заглушил предупреждение компилятора: обращение к <code>Length</code> у null всё равно упало.</p>
+<p><strong>Типичная ошибка.</strong> Писать <code>int? x = null; int y = x.Value;</code> и ждать <code>NullReferenceException</code>. На самом деле <code>Nullable&lt;T&gt;.Value</code> при отсутствии значения бросает <code>InvalidOperationException</code>. Проверяйте <code>HasValue</code> или используйте <code>x ?? 0</code>.</p>
+<p><strong>Проверьте себя.</strong> Чем <code>name!.Length</code> отличается от <code>name?.Length</code>? &gt; <strong>Ответ:</strong> <code>name!.Length</code> обещает компилятору, что null не будет, и падает &gt; при null. <code>name?.Length</code> возвращает null при null и никогда не падает на &gt; этом обращении.</p>
+<h2 id="соответствие-результатам-освоения">Соответствие результатам освоения</h2>
+<ul>
+<li><strong>ПК 1.2</strong> «Разрабатывать программные модули в соответствии с техническим заданием»: разделы 2, 5, 6 и 7 дают практический минимум для модуля — структуру проекта, выбор типов, безопасные преобразования ввода и обработку null.</li>
+<li><strong>ОК 01</strong> «Выбирать способы решения задач профессиональной деятельности, применительно к различным контекстам»: разделы 1, 3 и 4 показывают, как устройство платформы и диапазоны типов влияют на выбор решения, а не остаются теорией.</li>
+</ul>
+<h2 id="резюме">Резюме</h2>
+<ul>
+<li>.NET состоит из runtime, библиотеки классов и SDK. C# компилируется в IL, а CLR и JIT исполняют его на конкретной машине.</li>
+<li>Проект — это <code>.csproj</code> и исходники. <code>dotnet run</code> собирает и запускает программу; <code>bin</code> и <code>obj</code> не хранят в репозитории.</li>
+<li>Значимые типы копируют значение, ссылочные — ссылку. Массив и строка относятся к ссылочным, поэтому присваивание не создаёт их копию.</li>
+<li>Диапазон и точность типа важнее привычки. Для счётчиков подходит <code>int</code>, для денег — <code>decimal</code>, для научных расчётов — <code>double</code>.</li>
+<li>Неявные преобразования расширяют тип, явные могут терять данные. Переполнение по умолчанию заворачивается, <code>checked</code> бросает исключение.</li>
+<li>Строка неизменяема, для множества изменений нужен <code>StringBuilder</code>. Культура определяет формат чисел, и для машинных данных нужна инвариантная.</li>
+<li>null возможен у ссылочных типов и у <code>Nullable&lt;T&gt;</code>. NRT предупреждает на этапе компиляции, а <code>!</code> не проверяет ничего в момент выполнения.</li>
+</ul>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Чем SDK отличается от runtime и что нужно для запуска готовой сборки?</li>
+<li>Что такое IL и зачем нужен JIT-компилятор?</li>
+<li>Чем значимый тип отличается от ссылочного при присваивании?</li>
+<li>Почему для денег выбирают decimal, а не double?</li>
+<li>Что произойдёт при <code>int.MaxValue + 1</code> в обычном коде и в <code>checked</code>?</li>
+<li>Чем <code>int.Parse</code> отличается от <code>int.TryParse</code>?</li>
+<li>Почему <code>name!.Length</code> может упасть с NullReferenceException?</li>
+<li>Зачем нужна InvariantCulture при разборе чисел из файла?</li>
+</ol>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>ИР 1. Типы данных C#: https://learn.microsoft.com/ru-ru/dotnet/csharp/fundamentals/types/</li>
+<li>ИР 2. Приведение типов и преобразования: https://learn.microsoft.com/ru-ru/dotnet/csharp/programming-guide/types/casting-and-type-conversions</li>
+<li>ИР 5. Класс Console: https://learn.microsoft.com/ru-ru/dotnet/api/system.console</li>
+<li>ОЛ 1. Макарова Н. В. Основы программирования: учебник и практикум / Н. В. Макарова, Ю. Н. Нилова, С. Б. Зеленина, Е. В. Лебедева. — Москва: КноРус, 2023. — 452 с. — ISBN 978-5-406-11053-9.</li>
+<li>Примеры занятия: <code>course/chapter-01/assets/exec/1-l1/demo</code> (проект, который запускают команды лекции).</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

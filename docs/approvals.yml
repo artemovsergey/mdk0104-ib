@@ -1,0 +1,14 @@
+schema: 1
+approvals:
+  rp:
+    approved_by: Артёмов Сергей Владимирович
+    approved_at: '2026-12-11'
+    object_sha: sha256:f2fe0bee6754f9e3dc6c7c8f06e7450fa377fc074f3e76f117e55b73bc8b9e30
+  ktp:
+    approved_by: Артёмов Сергей Владимирович
+    approved_at: '2026-12-11'
+    object_sha: sha256:664da5561741edacff9822194b6a8627eab7a0222af5adcc41aa06e080778664
+  plan:
+    approved_by: Артёмов Сергей Владимирович
+    approved_at: '2026-12-12'
+    object_sha: sha256:686fcb0a9c85a6588abe3a9cd4364759cc563c0bd305033bb6dfd9b5e1e87f13

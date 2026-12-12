@@ -1,6 +1,6 @@
 ---
 name: write-deep-lecture
-description: Пишет глубокую лекцию по одному занятию из plan.yml в стиле главы учебника — завязка, механика, разбор кода, типичные ошибки, схемы и источники. Использовать вместо write-lecture для полноценных лекций.
+description: Пишет глубокую лекцию по одному занятию из plan.yml в стиле главы учебника — завязка, механика, разбор кода, типичные ошибки, схемы и источники. Использовать для полноценных лекций.
 ---
 
 # Глубокая лекция
@@ -73,7 +73,7 @@ prerequisites: []
 outcomes: [ПК 1.1, ОК 02]
 sources: [dotnet-introduction]
 file: course/chapter-01/lecture-01.md
-presentation: presentations/chapter-01/presentation-01.md
+presentation: course/chapter-01/presentation-01.md
 planned: false
 ---
 

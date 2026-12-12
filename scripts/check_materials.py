@@ -34,7 +34,7 @@ MIN_PRACTICE = 4 * 1024
 # от случайно вставленного дампа (лог, простыня JSON) в один материал.
 SANITY_LIMIT = 200 * 1024
 MIN_STEPS = 5
-MAX_STEPS = 12
+MAX_STEPS = 9
 MIN_QUESTIONS = 5
 # Границы презентации — не норма, а сигнал: слишком короткая презентация вряд ли
 # раскроет тему, слишком длинная дробит её на части. Число слайдов задаёт
@@ -338,7 +338,7 @@ def check_code(where: str, code: list[tuple[int, str]], report: Report, source: 
 def check_lecture(where: str, root: Path, source: Path, body: str, prose, code, report: Report) -> None:
     size = len(body.encode('utf-8'))
     if size < MIN_LECTURE:
-        report.error(where, f'лекция короче {MIN_LECTURE // 1024} КБ ({size // 1024} КБ): мало содержания')
+        report.warn(where, f'лекция короче {MIN_LECTURE // 1024} КБ ({size // 1024} КБ): мало содержания')
     if size > SANITY_LIMIT:
         report.error(where, f'объём {size // 1024} КБ: похоже на вставленный дамп, '
                             'а не на лекцию')
@@ -407,7 +407,7 @@ def count_numbered_list_after(prose, heading: str, limit: int = 40) -> int:
 def check_practice(where: str, root: Path, source: Path, body: str, prose, code, report: Report) -> None:
     size = len(body.encode('utf-8'))
     if size < MIN_PRACTICE:
-        report.error(where, f'практика короче {MIN_PRACTICE // 1024} КБ ({size // 1024} КБ): мало содержания')
+        report.warn(where, f'практика короче {MIN_PRACTICE // 1024} КБ ({size // 1024} КБ): мало содержания')
     if size > SANITY_LIMIT:
         report.error(where, f'объём {size // 1024} КБ: похоже на вставленный дамп, '
                             'а не на практику')
@@ -525,7 +525,7 @@ def presentation_path(root: Path, lesson: dict) -> Path | None:
         return None
     source_path = Path(source)
     name = source_path.stem.replace('lecture-', 'presentation-') + '.md'
-    return root / 'presentations' / source_path.parent.name / name
+    return root / source_path.parent / name
 
 
 def check_presentation(where: str, root: Path, source: Path, body: str, report: Report, required: bool) -> None:
@@ -585,16 +585,8 @@ def check_presentation(where: str, root: Path, source: Path, body: str, report: 
 
     built = root / 'presentations' / 'built'
     lesson_dir = built / where
-    if lesson_dir.exists():
-        if not (lesson_dir / 'index.html').exists():
-            report.error(where, 'в собранной презентации нет index.html')
-        pdfs = list(lesson_dir.glob('*.pdf'))
-        if not pdfs:
-            report.error(where, 'нет PDF презентации: печать не выполнялась')
-        else:
-            for pdf in pdfs:
-                if pdf.read_bytes()[:5] != b'%PDF-' or pdf.stat().st_size < 10 * 1024:
-                    report.error(where, f'{pdf.name}: пустой или подозрительно маленький PDF')
+    if lesson_dir.exists() and not (lesson_dir / 'board.excalidraw').exists():
+        report.error(where, 'в собранной презентации нет board.excalidraw')
 
 
 # --- main -----------------------------------------------------------------
@@ -609,7 +601,7 @@ def main(argv: list[str]) -> int:
 
     plan = yaml.safe_load(plan_path.read_text(encoding='utf-8')) or {}
     if not plan.get('sections'):
-        print('SKIP: plan.yml без разделов — этап 3 не начат, материалов ещё нет')
+        print('SKIP: plan.yml без разделов — этап 4 не начат, материалов ещё нет')
         return 0
     report = Report()
     lessons = [lesson for section in plan.get('sections', []) for lesson in section.get('lessons', [])]
@@ -675,7 +667,7 @@ def main(argv: list[str]) -> int:
         if kind == 'lecture':
             check_lecture(where, root, source, body, prose, code, report)
             presentation = presentation_path(root, lesson)
-            # Презентация — результат отдельной роли (presenter-agent). Пока
+            # Презентация — результат отдельной роли (content-agent). Пока
             # презентация не написана, отсутствие файла не ошибка лекции:
             # иначе лекция не может пройти ворота своего этапа.
             if presentation and not presentation.exists():

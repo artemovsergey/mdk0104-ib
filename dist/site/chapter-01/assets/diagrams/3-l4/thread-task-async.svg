@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460"
+     viewBox="0 0 1000 460" role="img"
+     aria-labelledby="title desc">
+  <title id="title">Thread, Task и async/await</title>
+  <desc id="desc">Thread создаёт отдельный поток ОС, Task выполняет работу
+    в пуле потоков, async/await освобождает поток на время ожидания
+    ввода-вывода.</desc>
+
+  <rect width="1000" height="460" fill="#F8FAFC"/>
+
+  <g font-family="Inter, Segoe UI, sans-serif">
+    <text x="24" y="42" font-size="22" font-weight="700" fill="#0F2740">
+      Три инструмента — три разных случая
+    </text>
+
+    <rect x="30" y="76" width="300" height="230" rx="12"
+          fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="180" y="112" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Thread</text>
+    <text x="50" y="148" font-size="14" fill="#0F2740">отдельный поток ОС</text>
+    <text x="50" y="176" font-size="14" fill="#0F2740">дорого создавать</text>
+    <text x="50" y="204" font-size="14" fill="#0F2740">блокирует свой поток</text>
+    <text x="50" y="238" font-size="14" font-weight="700" fill="#14B8A6">
+      долгая блокирующая работа
+    </text>
+    <text x="50" y="266" font-size="13" fill="#64748B">свой стек и счётчик команд</text>
+
+    <rect x="350" y="76" width="300" height="230" rx="12"
+          fill="#14B8A6" fill-opacity="0.10" stroke="#14B8A6"
+          stroke-width="2"/>
+    <text x="500" y="112" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">Task / Task.Run</text>
+    <text x="370" y="148" font-size="14" fill="#0F2740">работа в пуле потоков</text>
+    <text x="370" y="176" font-size="14" fill="#0F2740">дешёвая единица работы</text>
+    <text x="370" y="204" font-size="14" fill="#0F2740">умеет возвращать результат</text>
+    <text x="370" y="238" font-size="14" font-weight="700" fill="#14B8A6">
+      CPU-bound вычисления
+    </text>
+    <text x="370" y="266" font-size="13" fill="#64748B">поток берётся из пула</text>
+
+    <rect x="670" y="76" width="300" height="230" rx="12"
+          fill="#F59E0B" fill-opacity="0.10" stroke="#F59E0B"
+          stroke-width="2"/>
+    <text x="820" y="112" font-size="18" font-weight="700"
+          text-anchor="middle" fill="#0F2740">async / await</text>
+    <text x="690" y="148" font-size="14" fill="#0F2740">машина состояний</text>
+    <text x="690" y="176" font-size="14" fill="#0F2740">не создаёт новый поток</text>
+    <text x="690" y="204" font-size="14" fill="#0F2740">ждёт без занятого потока</text>
+    <text x="690" y="238" font-size="14" font-weight="700" fill="#F59E0B">
+      I/O-bound: сеть, файлы, БД
+    </text>
+    <text x="690" y="266" font-size="13" fill="#64748B">поток возвращается в пул</text>
+
+    <rect x="30" y="336" width="940" height="60" rx="10"
+          fill="#0F2740" fill-opacity="0.06"/>
+    <text x="50" y="372" font-size="15" fill="#0F2740">
+      Правило выбора: ждём ввода-вывода — async/await; считаем на CPU —
+      Task.Run; нужен долгий собственный поток ОС — Thread.
+    </text>
+
+    <text x="24" y="438" font-size="15" fill="#64748B">
+      Задача описывает работу, поток её выполняет, а async/await позволяет
+      не занимать поток ожиданием.
+    </text>
+  </g>
+</svg>

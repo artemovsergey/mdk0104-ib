@@ -17,12 +17,13 @@
 
     ---
     object: course/chapter-01/lecture-01.md
+    object_id: 1-l1
     verdict: да | после исправлений | нет
     rubric: material-lecture@1
     object_sha: sha256:...
     reviewed_at: 2026-12-01
     reviewer: methodist-agent
-    model: opencode-go/kimi-k3.1-pro
+    model: <модель из models.yml>
     rework: 0
     ---
 
@@ -66,12 +67,20 @@ STATES = (
 # Статусы, при которых материал нельзя считать готовым (для `audit`).
 BLOCKING_STATES = ("unverified", "rejected", "stale", "awaiting-student")
 PRACTICE_KINDS = ("practice", "selfwork", "lab")
-OK_VERDICTS = ("да", "после исправлений", "ok", "yes", "прошёл", "прошла")
+OK_VERDICTS = ("да", "ok", "yes", "прошёл", "прошла")
 # Проверяющий — независимая роль. Отчёт исполнителя («закрыл свои же находки»)
 # не переводит материал в reviewed: это и есть то ложное зелёное, из-за которого
 # ревью перестаёт что-либо значить.
-TRUSTED_REVIEWER = re.compile(r"methodist|методист", re.I)
+TRUSTED_REVIEWER = re.compile(
+    r"^(?:methodist(?:-agent)?|методист(?:-агент)?)$", re.I
+)
 REVIEW_FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+APPROVALS_FILE = "docs/approvals.yml"
+APPROVAL_OBJECTS = {
+    "rp": "syllabus/rp.md",
+    "ktp": "syllabus/ktp.md",
+    "plan": "plan.yml",
+}
 
 # Этапы пайплайна: номер → название. Порядок важен для возврата назад.
 STAGE_TITLES = {
@@ -83,7 +92,7 @@ STAGE_TITLES = {
     5: "УМК",
     6: "публикация",
 }
-STAGE_KEYS = {0: "repo", 1: "rp", 2: "ktp", 3: "plan", 5: "umk", 6: "publish"}
+STAGE_KEYS = {0: "repo", 1: "rp", 2: "ktp", 3: "plan", 4: "materials", 5: "umk", 6: "publish"}
 
 
 def stage_no(stage: int | None) -> str:
@@ -107,7 +116,6 @@ KIND_AGENTS = {
     "presentation": ("content-agent", "build-presentation"),
 }
 PRESENTATION_BUILDERS = (
-    ("content-agent", "build-presentation-html"),
     ("content-agent", "build-presentation-board"),
 )
 # Команда запуска агента. Меняется флагом --agent-cmd, чтобы тесты и
@@ -130,8 +138,11 @@ class Target:
     skill: str = ""
     object: str = ""
     report_stem: str = ""
+    report_key: str = ""
     rubric: str = ""
     kind: str = ""
+    approval_key: str = ""
+    awaiting_approval: bool = False
     gates: list[str] = field(default_factory=list)
     review: bool = False
     student: bool = False
@@ -147,12 +158,7 @@ def load(path: str) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         ERRORS.append(f"{path}: не парсится ({exc})")
         return {}
-    if data is None:
-        return {}
-    if not isinstance(data, dict):
-        ERRORS.append(f"{path}: ожидался объект YAML")
-        return {}
-    return data
+    return data or {}
 
 
 def error(msg: str) -> None:
@@ -217,21 +223,50 @@ def iter_lessons(plan: dict[str, Any]):
 # --------------------------------------------------------------------------
 
 
-def find_reports(stem: str) -> list[Path]:
-    """Отчёты по материалу: первичный, перепроверки и старые общие отчёты."""
+def report_dir(key: str) -> Path:
+    """Каталог отчётов по id объекта: docs/reviews/<id>."""
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", key).strip("-")
+    return ROOT / "docs" / "reviews" / safe
+
+
+def report_sequence(path: Path) -> int:
+    """Порядок отчёта: первичный review, затем recheck-N по номеру."""
+    match = re.search(r"recheck-(\d+)", path.stem)
+    return int(match.group(1)) if match else 0
+
+
+def report_order(path: Path) -> tuple[int, str, str]:
+    """Сортировка без mtime: номер перепроверки, дата проверки, имя."""
+    head = read_frontmatter(path)
+    reviewed_at = str(head.get("reviewed_at", "")) if head else ""
+    return report_sequence(path), reviewed_at, path.name
+
+
+def find_reports(stem: str, key: str = "") -> list[Path]:
+    """Отчёты по материалу: сначала каталог по id, затем старый общий формат."""
     docs = ROOT / "docs"
     if not docs.is_dir():
         return []
+    if key:
+        folder = report_dir(key)
+        if folder.is_dir():
+            found = list(folder.glob("review*.md")) + list(folder.glob("recheck*.md"))
+            if found:
+                return sorted(set(found), key=report_order)
     found = [p for p in docs.glob(f"{stem}-review*.md")]
     found += [p for p in docs.glob(f"{stem}-recheck*.md")]
-    return sorted(set(found), key=lambda p: (p.stat().st_mtime, p.name))
+    return sorted(set(found), key=report_order)
 
 
 def student_reports(lesson_id: str) -> list[Path]:
+    """Прогоны студента строго по id: 1-p1 не должен цеплять 11-p1 или 1-p10."""
     docs = ROOT / "docs"
     if not docs.is_dir():
         return []
-    return sorted(docs.glob(f"student-run-*{lesson_id}*.md"))
+    pattern = re.compile(
+        rf"^student-run-{re.escape(lesson_id)}(?:-[A-Za-z0-9_.-]+)?\.md$"
+    )
+    return sorted(p for p in docs.glob("student-run-*.md") if pattern.match(p.name))
 
 
 def report_state(report: Path, material: Path) -> tuple[str, str]:
@@ -252,6 +287,11 @@ def report_state(report: Path, material: Path) -> tuple[str, str]:
     tail = f"; возврат: {return_to}" if return_to and return_to != "none" else ""
 
     verdict = str(head.get("verdict", "")).strip().lower()
+    if verdict == "после исправлений":
+        return "unverified", (
+            f"{report.name}: методист вернул на исправления — "
+            "нужна правка и перепроверка"
+        )
     if verdict and verdict not in OK_VERDICTS:
         return "rejected", f"{report.name}: вердикт «{head.get('verdict')}»{tail}"
     if not verdict:
@@ -278,9 +318,18 @@ def report_state(report: Path, material: Path) -> tuple[str, str]:
     return "reviewed", f"{report.name}: {head.get('verdict')}{tail}"
 
 
-def recheck_count(stem: str) -> int:
+def recheck_count(stem: str, key: str = "") -> int:
     """Сколько раз материал возвращался на доработку: число отчётов минус один."""
-    return max(0, len(find_reports(stem)) - 1)
+    return max(0, len(find_reports(stem, key)) - 1)
+
+
+def id_in_text(object_id: str, text: str) -> bool:
+    """Точное вхождение id: 1-p1 не находится внутри 11-p1 или 1-p10."""
+    if not object_id:
+        return False
+    return re.search(
+        rf"(?<![\w-]){re.escape(object_id)}(?![\w-])", text
+    ) is not None
 
 
 def lesson_state(
@@ -290,13 +339,14 @@ def lesson_state(
     planned: bool,
     exists: bool,
     umk_text: str,
+    report_key: str = "",
 ) -> tuple[str, str]:
     """Статус занятия: planned → draft → reviewed → ready (см. docs/pipeline.md)."""
     if planned or not exists or not file:
         return "planned", "материала нет"
     material = ROOT / file
     stem = Path(file).stem
-    reports = find_reports(stem)
+    reports = find_reports(stem, report_key or lid)
     if not reports:
         return "draft", "нет отчёта проверки"
 
@@ -314,15 +364,22 @@ def lesson_state(
             return "awaiting-student", (
                 f"{runs[-1].name}: прогон без frontmatter — неясно, прошёл ли студент"
             )
+        run_reviewer = str(run_head.get("reviewer", "")).strip()
+        if not TRUSTED_REVIEWER.search(run_reviewer):
+            return "awaiting-student", f"{runs[-1].name}: прогон не от методиста"
         if run_verdict not in OK_VERDICTS:
             return "awaiting-student", f"{runs[-1].name}: студент не прошёл практику"
         run_sha = str(run_head.get("object_sha", "")).strip()
-        if run_sha and run_sha != file_sha(material):
+        if not run_sha:
+            return "awaiting-student", (
+                f"{runs[-1].name}: нет object_sha — прогон не привязан к версии"
+            )
+        if run_sha != file_sha(material):
             return "awaiting-student", (
                 f"{runs[-1].name}: практика изменилась после прогона студента"
             )
 
-    if umk_text and lid in umk_text:
+    if umk_text and id_in_text(lid, umk_text):
         return "ready", reason
     return "reviewed", reason
 
@@ -339,7 +396,7 @@ def check() -> int:
 
     sections = plan.get("sections") or []
     if not sections:
-        print("SKIP: plan.yml без разделов — этап 3 не начат, проверять нечего")
+        print("SKIP: plan.yml без разделов — этап 4 не начат, проверять нечего")
         return 0
 
     plan_hours = plan.get("hours") or {}
@@ -352,8 +409,17 @@ def check() -> int:
         error(f"plan.yml: hours.total={plan_hours.get('total')} != сумма разделов {total}")
 
     course_hours = (course.get("hours") or {}).get("total")
-    if course_hours is not None and int(course_hours) != total:
-        error(f"course.yaml: hours.total={course_hours} != plan {total}")
+    plan_mdk_total = plan_hours.get("mdk_total")
+    if plan_mdk_total is None:
+        warn("plan.yml: нет hours.mdk_total — пересоберите plan.yml; "
+             "сверяю МДК с hours.total")
+        plan_mdk_total = plan_hours.get("total")
+    if course_hours is not None and plan_mdk_total is not None:
+        if int(course_hours) != int(plan_mdk_total):
+            error(
+                f"course.yaml: hours.total={course_hours} != "
+                f"plan.mdk_total={plan_mdk_total}"
+            )
 
     known = collect_codes()
     ids: dict[str, int] = {}
@@ -395,6 +461,12 @@ def check() -> int:
 
     if ktp:
         ktp_sections = ktp.get("sections") or []
+        ktp_scope = ktp.get("scope") or {}
+        ktp_semester = ktp_scope.get("semester_total")
+        if ktp_semester is None:
+            error("ktp.yml: нет scope.semester_total — неясен объём семестра")
+        elif int(ktp_semester) != total:
+            error(f"ktp.yml: scope.semester_total={ktp_semester} != plan {total}")
         ktp_total = int((ktp.get("hours") or {}).get("total", -1))
         if ktp_total != total:
             error(f"ktp.yml: hours.total={ktp_total} != plan {total}")
@@ -444,7 +516,7 @@ def collect_status_rows(plan: dict[str, Any], include_file: bool = False) -> lis
             "state": state,
             "kind": kind,
             "title": lesson.get("title", ""),
-            "rework": recheck_count(Path(file).stem) if exists else 0,
+            "rework": recheck_count(Path(file).stem, lid) if exists else 0,
             "reason": reason,
         }
         if include_file:
@@ -457,7 +529,7 @@ def status(as_json: bool = False) -> int:
     plan = load("plan.yml")
     sections = plan.get("sections") or []
     if not sections:
-        print("STATUS: plan.yml пуст — этап 3 не начат")
+        print("STATUS: plan.yml пуст — этап 4 не начат")
         return 0
 
     rows = collect_status_rows(plan)
@@ -525,6 +597,39 @@ def audit(strict: bool = True) -> int:
     return 0
 
 
+def refresh_plan() -> tuple[bool, str]:
+    """Пересобрать plan.yml из КТП и frontmatter перед очередным шагом run."""
+    if not (ROOT / "syllabus" / "ktp.yml").exists():
+        return True, ""
+    if not (ROOT / "plan.yml").exists():
+        return True, ""
+    script = (
+        Path(__file__).resolve().parent.parent
+        / ".agents"
+        / "skills"
+        / "build-course-plan"
+        / "scripts"
+        / "build_plan.py"
+    )
+    if not script.exists():
+        return True, ""
+    result = subprocess.run(
+        [sys.executable, str(script), "--root", str(ROOT)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    if result.returncode == 0:
+        return True, ""
+    errors = [
+        line.removeprefix("ERROR: ").strip()
+        for line in (result.stdout + result.stderr).splitlines()
+        if line.startswith("ERROR: ")
+    ]
+    detail = "; ".join(errors[:3]) or "build_plan.py завершился с ошибкой"
+    return False, f"plan.yml не пересобран: {detail}"
+
+
 def plan_lessons() -> list[dict[str, Any]]:
     return [lesson for _section, lesson in iter_lessons(load("plan.yml"))]
 
@@ -543,55 +648,141 @@ def lesson_index(lid: str) -> int:
     return -1
 
 
-def review_ready(object_rel: str, stem: str) -> tuple[bool, str]:
+def review_ready(object_rel: str, stem: str, key: str = "") -> tuple[bool, str]:
     """Проверенный методистом артефакт: отчёт есть и привязан к версии."""
     material = ROOT / object_rel
     if not material.exists():
         return False, f"нет файла {object_rel}"
-    reports = find_reports(stem)
+    reports = find_reports(stem, key)
     if not reports:
-        return False, f"нет отчёта docs/{stem}-review.md"
+        expected = next_report_path(stem, key)
+        return False, f"нет отчёта методиста: {expected}"
     state, reason = report_state(reports[-1], material)
     return state == "reviewed", reason
 
 
+def approval_ready(key: str) -> tuple[bool, str]:
+    """Утверждение преподавателя привязано к текущей версии артефакта."""
+    object_rel = APPROVAL_OBJECTS.get(key)
+    if not object_rel:
+        return False, f"неизвестный артефакт утверждения: {key}"
+    material = ROOT / object_rel
+    if not material.exists():
+        return False, f"нет файла {object_rel}"
+    path = ROOT / APPROVALS_FILE
+    if not path.exists():
+        return False, "нет утверждения преподавателя"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception as exc:  # noqa: BLE001
+        return False, f"{APPROVALS_FILE}: не парсится ({exc})"
+    items = data.get("approvals") if isinstance(data, dict) else {}
+    if not isinstance(items, dict):
+        items = {}
+    entry = items.get(key)
+    if not isinstance(entry, dict):
+        return False, f"нет утверждения преподавателя для {key}"
+    by = str(entry.get("approved_by", "")).strip()
+    at = str(entry.get("approved_at", "")).strip()
+    declared = str(entry.get("object_sha", "")).strip()
+    if not by or not at or not declared:
+        return False, f"утверждение для {key} неполное"
+    actual = file_sha(material)
+    if declared != actual:
+        return False, f"утверждение для {key} устарело — объект изменился"
+    return True, f"{key} утверждён: {by} ({at})"
+
+
+def approve_command(key: str, by: str) -> int:
+    """Записать утверждение преподавателя для rp/ktp/plan."""
+    if key not in APPROVAL_OBJECTS:
+        print(f"ERROR: утверждать можно только {', '.join(APPROVAL_OBJECTS)}")
+        return 2
+    by = by.strip()
+    if not by:
+        print("ERROR: укажите преподавателя: --by \"ФИО\"")
+        return 2
+    checks = {1: stage1_ready, 2: stage2_ready, 3: stage3_ready}
+    stage = {"rp": 1, "ktp": 2, "plan": 3}[key]
+    ok, reason = checks[stage]()
+    if not ok:
+        print(f"ERROR: {reason}")
+        return 1
+    object_rel = APPROVAL_OBJECTS[key]
+    material = ROOT / object_rel
+    path = ROOT / APPROVALS_FILE
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except Exception as exc:  # noqa: BLE001
+        print(f"ERROR: {APPROVALS_FILE}: не парсится ({exc})")
+        return 1
+    if not isinstance(data, dict):
+        data = {}
+    items = data.get("approvals")
+    if not isinstance(items, dict):
+        items = {}
+    items[key] = {
+        "approved_by": by,
+        "approved_at": dt.date.today().isoformat(),
+        "object_sha": file_sha(material),
+    }
+    data["schema"] = 1
+    data["approvals"] = items
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        yaml.safe_dump(data, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    print(f"OK: {key} утверждён — {by}")
+    return 0
+
+
 def repo_ready() -> tuple[bool, str]:
-    if not (ROOT / "course.yaml").exists():
-        return False, "нет course.yaml"
-    normative = load("syllabus/normative.yml")
-    if not (normative.get("documents") or []):
-        return False, "нет реестра нормативных документов"
-    if not list((ROOT / "templates").glob("rp-*.docx")):
-        return False, "нет шаблона РП в templates/"
-    return True, ""
+    """Этап 1 закрыт ровно тогда, когда его ворота check_repo.py зелёные."""
+    checker = Path(__file__).resolve().with_name("check_repo.py")
+    if not checker.exists():
+        return False, f"нет ворот {checker}"
+    result = subprocess.run(
+        [sys.executable, str(checker), "--root", str(ROOT)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    if result.returncode == 0:
+        return True, ""
+    errors = [
+        line.removeprefix("ERROR: ").strip()
+        for line in (result.stdout + result.stderr).splitlines()
+        if line.startswith("ERROR: ")
+    ]
+    detail = "; ".join(errors[:3]) or "check_repo.py завершился с ошибкой"
+    return False, detail
 
 
 def stage1_ready() -> tuple[bool, str]:
     for rel in ("syllabus/rp.md", "syllabus/rp.yml"):
         if not (ROOT / rel).exists():
             return False, f"нет {rel}"
-    return review_ready("syllabus/rp.md", "rp")
+    return review_ready("syllabus/rp.md", "rp", "rp")
 
 
 def stage2_ready() -> tuple[bool, str]:
     for rel in ("syllabus/ktp.md", "syllabus/ktp.yml"):
         if not (ROOT / rel).exists():
             return False, f"нет {rel}"
-    return review_ready("syllabus/ktp.md", "ktp")
+    return review_ready("syllabus/ktp.md", "ktp", "ktp")
 
 
 def stage3_ready() -> tuple[bool, str]:
     if not plan_lessons():
         return False, "plan.yml без разделов"
-    if not (ROOT / "docs" / "plan-review.md").exists():
-        return False, "нет docs/plan-review.md"
-    return True, ""
+    return review_ready("plan.yml", "plan", "plan")
 
 
 def stage5_ready() -> tuple[bool, str]:
     if not (ROOT / "dist" / "umk" / "umk.md").exists():
         return False, "УМК не собран"
-    return True, ""
+    return review_ready("dist/umk/umk.md", "umk", "umk")
 
 
 def stage6_ready() -> tuple[bool, str]:
@@ -615,6 +806,11 @@ def target_for_stage(stage: int) -> Target:
         )
     if stage == 1:
         ok, reason = stage1_ready()
+        approved, approval_reason = (True, "")
+        if ok:
+            approved, approval_reason = approval_ready("rp")
+            if not approved:
+                reason = approval_reason
         return Target(
             1,
             "rp",
@@ -624,12 +820,20 @@ def target_for_stage(stage: int) -> Target:
             skill="create-rp",
             object="syllabus/rp.md",
             report_stem="rp",
+            report_key="rp",
             rubric="rp-ktp@1",
             gates=["python3 scripts/preflight.py"],
             review=True,
+            approval_key="rp",
+            awaiting_approval=ok and not approved,
         )
     if stage == 2:
         ok, reason = stage2_ready()
+        approved, approval_reason = (True, "")
+        if ok:
+            approved, approval_reason = approval_ready("ktp")
+            if not approved:
+                reason = approval_reason
         return Target(
             2,
             "ktp",
@@ -639,12 +843,20 @@ def target_for_stage(stage: int) -> Target:
             skill="create-ktp",
             object="syllabus/ktp.md",
             report_stem="ktp",
+            report_key="ktp",
             rubric="rp-ktp@1",
             gates=["python3 scripts/check_ktp.py"],
             review=True,
+            approval_key="ktp",
+            awaiting_approval=ok and not approved,
         )
     if stage == 3:
         ok, reason = stage3_ready()
+        approved, approval_reason = (True, "")
+        if ok:
+            approved, approval_reason = approval_ready("plan")
+            if not approved:
+                reason = approval_reason
         return Target(
             3,
             "plan",
@@ -653,10 +865,26 @@ def target_for_stage(stage: int) -> Target:
             agent="course-architect-agent",
             skill="build-course-plan",
             object="plan.yml",
+            report_stem="plan",
+            report_key="plan",
+            rubric="course-plan@1",
             gates=[
                 "python3 .agents/skills/build-course-plan/scripts/build_plan.py --check",
                 "python3 scripts/pipeline.py check",
             ],
+            review=True,
+            approval_key="plan",
+            awaiting_approval=ok and not approved,
+        )
+    if stage == 4:
+        target = material_target()
+        if target is not None:
+            return target
+        return Target(
+            4,
+            "materials",
+            "Материалы занятий",
+            "нет незавершённых материалов",
         )
     if stage == 5:
         ok, reason = stage5_ready()
@@ -668,8 +896,11 @@ def target_for_stage(stage: int) -> Target:
             agent="",
             skill="",
             object="dist/umk/umk.md",
+            report_stem="umk",
+            report_key="umk",
+            rubric="umk-layout@1",
             gates=["python3 scripts/build_umk.py"],
-            review=False,
+            review=True,
         )
     if stage == 6:
         ok, reason = stage6_ready()
@@ -679,6 +910,7 @@ def target_for_stage(stage: int) -> Target:
             "Публикация сайта и PDF",
             reason or "публикация не собрана",
             gates=[
+                "python3 scripts/pipeline.py audit",
                 "python3 scripts/build_site.py --no-pdf",
                 "python3 scripts/check_links.py",
             ],
@@ -687,12 +919,13 @@ def target_for_stage(stage: int) -> Target:
 
 
 def presentation_built_ok(lid: str) -> bool:
-    """Собраны ли обе формы презентации: HTML/PDF и доска Excalidraw."""
+    """Собрана ли доска Excalidraw — обязательный артефакт презентации.
+
+    HTML/PDF больше не собираются: основной формат — PPTX, доска — отдельный
+    материал. board.png и board.url опциональны и зависят от локального MCP.
+    """
     base = ROOT / "presentations" / "built" / lid
-    return all(
-        (base / name).exists()
-        for name in ("index.html", "course.pdf", "board.excalidraw", "board.png")
-    )
+    return (base / "board.excalidraw").exists()
 
 
 def presentation_state(lid: str, rel: str) -> tuple[str, str]:
@@ -701,7 +934,8 @@ def presentation_state(lid: str, rel: str) -> tuple[str, str]:
     umk = ROOT / "dist" / "umk" / "umk.md"
     umk_text = umk.read_text(encoding="utf-8", errors="ignore") if umk.exists() else ""
     return lesson_state(
-        lid, rel, "presentation", not exists, exists, umk_text
+        lid, rel, "presentation", not exists, exists, umk_text,
+        report_key=f"{lid}-presentation",
     )
 
 
@@ -718,7 +952,6 @@ def presentation_target_for_lesson(lesson: dict[str, Any]) -> Target | None:
         return None
     agent, skill = KIND_AGENTS["presentation"]
     if state in {"reviewed", "ready"}:
-        # Текст уже проверен, не переписываем его: только собираем оба формата.
         agent = ""
         skill = ""
     return Target(
@@ -730,11 +963,11 @@ def presentation_target_for_lesson(lesson: dict[str, Any]) -> Target | None:
         skill=skill,
         object=rel,
         report_stem=Path(rel).stem,
+        report_key=f"{lid}-presentation",
         rubric=KIND_RUBRICS["presentation"],
         kind="presentation",
         gates=[
             "python3 scripts/check_materials.py .",
-            f"python3 scripts/check_presentation_visual.py presentations/built/{lid}",
         ],
         review=True,
         builders=list(PRESENTATION_BUILDERS),
@@ -759,6 +992,7 @@ def target_for_lesson(lesson: dict[str, Any], state: str, reason: str) -> Target
         skill=skill,
         object=file,
         report_stem=Path(file).stem if file else "",
+        report_key=lid,
         rubric=rubric,
         kind=kind,
         gates=gates,
@@ -822,7 +1056,7 @@ def locate_target(
         return target_for_key(lesson_filter)
     if stage_filter is not None:
         if stage_filter == 4:
-            if not plan_lessons() or not (ROOT / "docs" / "plan-review.md").exists():
+            if not stage_done(3):
                 return target_for_stage(3)
             return material_target()
         return target_for_stage(stage_filter)
@@ -832,11 +1066,17 @@ def locate_target(
             return target_for_stage(0)
         if not stage1_ready()[0]:
             return target_for_stage(1)
+        if not approval_ready("rp")[0]:
+            return target_for_stage(1)
         if not stage2_ready()[0]:
+            return target_for_stage(2)
+        if not approval_ready("ktp")[0]:
             return target_for_stage(2)
         return target_for_stage(3)
 
-    if not (ROOT / "docs" / "plan-review.md").exists():
+    if not stage3_ready()[0]:
+        return target_for_stage(3)
+    if not approval_ready("plan")[0]:
         return target_for_stage(3)
 
     target = material_target()
@@ -890,13 +1130,13 @@ def stage_done(stage: int) -> bool:
     if stage == 0:
         return repo_ready()[0]
     if stage == 1:
-        return stage1_ready()[0]
+        return stage1_ready()[0] and approval_ready("rp")[0]
     if stage == 2:
-        return stage2_ready()[0]
+        return stage2_ready()[0] and approval_ready("ktp")[0]
     if stage == 3:
-        return stage3_ready()[0]
+        return stage3_ready()[0] and approval_ready("plan")[0]
     if stage == 4:
-        return bool(plan_lessons()) and stage3_ready()[0] and material_target() is None
+        return bool(plan_lessons()) and stage_done(3) and material_target() is None
     if stage == 5:
         return stage5_ready()[0]
     if stage == 6:
@@ -923,7 +1163,7 @@ def stage_artifact_paths(stage: int, target: Target | None) -> list[str]:
         0: ["course.yaml", "AGENTS.md", "syllabus/normative.yml"],
         1: ["syllabus/rp.md", "syllabus/rp.yml"],
         2: ["ktp.md", "ktp.yml"],
-        3: ["plan.yml", "docs/plan-review.md"],
+        3: ["plan.yml"],
         5: ["dist/umk/umk.md"],
         6: ["dist/site/index.html"],
     }
@@ -972,23 +1212,36 @@ def report_payload(path: Path | None) -> dict[str, Any] | None:
     }
 
 
-def latest_stage_report(stem: str) -> Path | None:
-    reports = find_reports(stem)
+def latest_stage_report(stem: str, key: str = "") -> Path | None:
+    reports = find_reports(stem, key)
     return reports[-1] if reports else None
+
+
+def latest_lesson_report() -> Path | None:
+    reports: list[Path] = []
+    for _section, lesson in iter_lessons(load("plan.yml")):
+        file = str(lesson.get("file", "") or "")
+        lid = str(lesson.get("id", "") or "")
+        if file:
+            reports.extend(find_reports(Path(file).stem, lid))
+    if not reports:
+        return None
+    return max(reports, key=report_order)
 
 
 def stage_report_path(stage: int, target: Target | None) -> Path | None:
     if stage == 1:
-        return latest_stage_report("rp")
+        return latest_stage_report("rp", "rp")
     if stage == 2:
-        return latest_stage_report("ktp")
+        return latest_stage_report("ktp", "ktp")
     if stage == 3:
-        plan_review = ROOT / "docs" / "plan-review.md"
-        return plan_review if plan_review.exists() else None
+        return latest_stage_report("plan", "plan")
     if stage == 4:
-        return latest_report(target) if target is not None else None
+        if target is not None:
+            return latest_report(target)
+        return latest_lesson_report()
     if stage == 5:
-        return latest_stage_report("umk")
+        return latest_stage_report("umk", "umk")
     return None
 
 
@@ -997,7 +1250,7 @@ def target_payload(target: Target | None, attempts: int = 0) -> dict[str, Any] |
         return None
     rework = 0
     if target.stage == 4 and target.object:
-        rework = recheck_count(Path(target.object).stem)
+        rework = recheck_count(Path(target.object).stem, target.report_key)
     return {
         "stage": target.stage,
         "number": target.stage + 1,
@@ -1219,8 +1472,7 @@ def journal_tail(max_bytes: int = 262144) -> list[dict[str, Any]]:
 
 
 def build_history(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: list[dict[str, Any]] = []
-    open_groups: dict[tuple[str, int], dict[str, Any]] = {}
+    grouped: dict[tuple[str, int], dict[str, Any]] = {}
     for record in records:
         event = record.get("event")
         if event not in {"agent", "gate", "gates", "result"}:
@@ -1232,10 +1484,9 @@ def build_history(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         if not target:
             continue
-        key = (target, attempt)
-        item = open_groups.get(key)
-        if item is None or item["result"] is not None:
-            item = {
+        item = grouped.setdefault(
+            (target, attempt),
+            {
                 "at": record.get("at", ""),
                 "stage": record.get("stage"),
                 "target": target,
@@ -1245,9 +1496,8 @@ def build_history(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "gates_ok": None,
                 "result": None,
                 "return_to": "",
-            }
-            grouped.append(item)
-            open_groups[key] = item
+            },
+        )
         if record.get("stage") is not None:
             item["stage"] = record.get("stage")
         if event == "agent":
@@ -1278,7 +1528,7 @@ def build_history(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             }
             item["return_to"] = str(record.get("return_to") or "")
     attempts: list[dict[str, Any]] = []
-    for item in grouped:
+    for item in grouped.values():
         agents = item["agents"]
         item["agent"] = agents[0]["agent"] if agents else ""
         item["agent_code"] = agents[0]["code"] if agents else None
@@ -1470,7 +1720,7 @@ def state_command(as_json: bool = False) -> int:
 def latest_report(target: Target) -> Path | None:
     if not target.report_stem:
         return None
-    reports = find_reports(target.report_stem)
+    reports = find_reports(target.report_stem, target.report_key)
     return reports[-1] if reports else None
 
 
@@ -1509,6 +1759,12 @@ def print_target(target: Target) -> None:
         print("Сборщики: " + ", ".join(builders))
     if target.student:
         print("Дополнительно: методист проходит практику по тексту")
+    if target.awaiting_approval:
+        print("Ожидает: утверждение преподавателя")
+        print(
+            "  python3 scripts/pipeline.py approve "
+            f"{target.approval_key} --by \"ФИО\""
+        )
     if target.gates:
         print("Ворота этапа:")
         for gate in target.gates:
@@ -1532,8 +1788,8 @@ def execute_gates(
         started = time.monotonic()
         try:
             result = subprocess.run(
-                gate,
-                shell=True,
+                shlex.split(gate),
+                shell=False,
                 cwd=ROOT,
                 text=True,
                 capture_output=True,
@@ -1615,11 +1871,32 @@ def journal(record: dict[str, Any]) -> None:
         stream.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
-def next_report_path(stem: str) -> str:
+def next_report_path(stem: str, key: str = "") -> str:
+    """Следующий отчёт: review.md, затем recheck-N без перезаписи пропусков."""
+    if key:
+        folder = report_dir(key)
+        reports = (
+            list(folder.glob("review*.md")) + list(folder.glob("recheck*.md"))
+            if folder.is_dir() else []
+        )
+        if not reports:
+            return str((folder / "review.md").relative_to(ROOT))
+        number = max(report_sequence(path) for path in reports) + 1
+        candidate = folder / f"recheck-{number}.md"
+        while candidate.exists():
+            number += 1
+            candidate = folder / f"recheck-{number}.md"
+        return str(candidate.relative_to(ROOT))
+
     reports = find_reports(stem)
     if not reports:
         return f"docs/{stem}-review.md"
-    return f"docs/{stem}-recheck-{len(reports)}.md"
+    number = max(report_sequence(path) for path in reports) + 1
+    candidate = ROOT / "docs" / f"{stem}-recheck-{number}.md"
+    while candidate.exists():
+        number += 1
+        candidate = ROOT / "docs" / f"{stem}-recheck-{number}.md"
+    return str(candidate.relative_to(ROOT))
 
 
 def write_feedback(target: Target, attempt: int, reason: str, evidence: str) -> Path:
@@ -1695,7 +1972,7 @@ def agent_prompt(target: Target, attempt: int) -> str:
     ]
     if target.stage == 3:
         lines.append(
-            "Проверь plan.yml и создай или обнови `docs/plan-review.md` "
+            "Проверь plan.yml и создай или обнови `docs/plan-notes.md` "
             "по рубрике `course-plan@1`. plan.yml руками не правь."
         )
     if target.stage == 4:
@@ -1717,7 +1994,7 @@ def agent_prompt(target: Target, attempt: int) -> str:
 
 def builder_prompt(target: Target, agent: str, skill: str) -> str:
     lid = target.key.removesuffix("-presentation")
-    kind = "HTML-колоду и PDF" if "html" in agent else "доску Excalidraw"
+    kind = "доску Excalidraw"
     return "\n".join(
         [
             f"Работай в корне репозитория `{ROOT}`.",
@@ -1733,7 +2010,7 @@ def builder_prompt(target: Target, agent: str, skill: str) -> str:
 def student_prompt(target: Target) -> str:
     return "\n".join(
         [
-            f"Пройди практику `{target.object}` буквально по тексту, как студент 3 курса.",
+            f"Пройди практику `{target.object}` буквально по тексту, как студент.",
             "Работай в чистом каталоге, без лекции и эталона.",
             f"Не изменяй материалы курса: `{target.object}`, `course/**`, "
             "`solutions/**` и `plan.yml` только читай. Если шаг не проходит — "
@@ -1745,7 +2022,7 @@ def student_prompt(target: Target) -> str:
             "---",
             f"object: {target.object}",
             "verdict: да | нет",
-            "reviewer: student-agent",
+            "reviewer: methodist-agent",
             f"object_sha: <вывод python3 scripts/pipeline.py sha {target.object}>",
             "reviewed_at: <дата>",
             "---",
@@ -1764,13 +2041,14 @@ def methodist_prompt(target: Target, report_path: str) -> str:
             "Отчёт начинается с frontmatter:",
             "---",
             f"object: {target.object}",
+            f"object_id: {target.key}",
             "verdict: да | после исправлений | нет",
             f"rubric: {target.rubric}",
             f"object_sha: <вывод python3 scripts/pipeline.py sha {target.object}>",
             "reviewed_at: <дата>",
             "reviewer: methodist-agent",
             "model: <модель>",
-            f"rework: {max(0, len(find_reports(target.report_stem)) - 1)}",
+            f"rework: {max(0, len(find_reports(target.report_stem, target.report_key)) - 1)}",
             "return_to: <адрес возврата или none>",
             "---",
             "return_to выбирай по причине:",
@@ -1858,6 +2136,10 @@ def _run_loop(
     steps = 0
 
     while steps < max_steps:
+        ok, reason = refresh_plan()
+        if not ok:
+            print(f"ERROR: {reason}")
+            return 1
         target = locate_target(
             forced_key=forced or None,
             stage_filter=stage,
@@ -1866,9 +2148,20 @@ def _run_loop(
         forced = ""
         if target is None:
             if stage is not None:
-                print(f"Этап {stage_no(stage)} — {STAGE_TITLES[stage]}: завершён")
+                print(f"Этап {stage} — {STAGE_TITLES[stage]}: завершён")
             else:
                 print("Пайплайн: все этапы пройдены, публикация собрана")
+            return 0
+
+        if target.awaiting_approval:
+            print_target(target)
+            write_run_state(
+                phase="waiting",
+                stage=target.stage,
+                key=target.key,
+                attempt=0,
+                max_attempts=max_attempts,
+            )
             return 0
 
         key = target.key
@@ -2038,7 +2331,7 @@ def _run_loop(
                             "after": after_sha,
                         }
                     )
-                    write_feedback(target, attempt, last_reason, evidence)
+                    feedback = write_feedback(target, attempt, last_reason, evidence)
                     print(f"НЕ ПРОЙДЕНО: {last_reason}")
                     print(f"Замечания: {feedback.relative_to(ROOT)}")
                     if once:
@@ -2046,7 +2339,10 @@ def _run_loop(
                     continue
 
         if target.review:
-            report_path = next_report_path(target.report_stem)
+            report_path = next_report_path(target.report_stem, target.report_key)
+            (ROOT / report_path).parent.mkdir(parents=True, exist_ok=True)
+            material = ROOT / target.object if target.object else None
+            before_sha = file_sha(material) if material and material.is_file() else ""
             write_run_state(
                 phase="review",
                 stage=target.stage,
@@ -2073,6 +2369,26 @@ def _run_loop(
                 }
             )
             evidence += f"\nmethodist-agent: {output[-3000:]}"
+            after_sha = file_sha(material) if material and material.is_file() else ""
+            if before_sha and after_sha != before_sha:
+                last_reason = "методист изменил материал во время проверки — отчёт недействителен"
+                evidence += "\n[review-mutation] материал изменён методистом"
+                journal(
+                    {
+                        "event": "review-mutation",
+                        "target": key,
+                        "stage": target.stage,
+                        "attempt": attempt,
+                        "before": before_sha,
+                        "after": after_sha,
+                    }
+                )
+                feedback = write_feedback(target, attempt, last_reason, evidence)
+                print(f"НЕ ПРОЙДЕНО: {last_reason}")
+                print(f"Замечания: {feedback.relative_to(ROOT)}")
+                if once:
+                    return 1
+                continue
 
         done, reason = target_done(target)
         return_to = report_return_to(target)
@@ -2096,7 +2412,7 @@ def _run_loop(
         )
         if done:
             print(f"ЭТАП ПРОЙДЕН: {target.key} — {reason or 'готово'}")
-            if target.stage <= 3:
+            if target.stage == 0:
                 write_run_state(
                     phase="waiting",
                     stage=target.stage,
@@ -2109,6 +2425,26 @@ def _run_loop(
                     f"утверждает преподаватель; следующий запуск продолжит дальше."
                 )
                 return 0
+            if target.stage in (1, 2, 3):
+                approved, approval_reason = approval_ready(target.approval_key)
+                if not approved:
+                    write_run_state(
+                        phase="waiting",
+                        stage=target.stage,
+                        key=key,
+                        attempt=attempt,
+                        max_attempts=max_attempts,
+                    )
+                    print(
+                        f"Этап {stage_no(target.stage)} проверен методистом. "
+                        f"Утверждает преподаватель: {approval_reason}."
+                    )
+                    print(
+                        "  python3 scripts/pipeline.py approve "
+                        f"{target.approval_key} --by \"ФИО\""
+                    )
+                    return 0
+                print(f"Утверждение преподавателя: {approval_reason}")
             if once:
                 return 0
             continue
@@ -2139,9 +2475,16 @@ def student_run_ok(target: Target) -> tuple[bool, str]:
     verdict = str(head.get("verdict", "")).strip().lower()
     if verdict not in OK_VERDICTS:
         return False, f"{runs[-1].name}: студент не прошёл"
+    reviewer = str(head.get("reviewer", "")).strip()
+    if not TRUSTED_REVIEWER.search(reviewer):
+        return False, f"{runs[-1].name}: прогон не от методиста"
     declared = str(head.get("object_sha", "")).strip()
     material = ROOT / target.object
-    if declared and material.exists() and declared != file_sha(material):
+    if not declared:
+        return False, f"{runs[-1].name}: нет object_sha — прогон не привязан к версии"
+    if not material.exists():
+        return False, f"{target.object}: материала нет"
+    if declared != file_sha(material):
         return False, f"{runs[-1].name}: практика изменилась после прогона"
     return True, ""
 
@@ -2176,6 +2519,7 @@ def parse_cli(argv: list[str]) -> tuple[str | None, dict[str, Any], list[str]]:
         "--agent-cmd",
         "--stage",
         "--lesson",
+        "--by",
     }
     command: str | None = None
     opts: dict[str, Any] = {}
@@ -2231,17 +2575,19 @@ def main() -> int:
         "--agent-cmd",
         "--stage",
         "--lesson",
+        "--by",
         "--help",
     }
     unknown = set(opts) - known
     usage = (
         "usage: python3 scripts/pipeline.py "
-        "check|status|audit|next|run|state|sha [опции]\n"
+        "check|status|audit|next|run|state|sha|approve [опции]\n"
         "  next [--apply]\n"
         "  status [--json]\n"
         "  audit [--no-strict]\n"
         "  state [--json]\n"
         "  sha <файл>\n"
+        "  approve <rp|ktp|plan> --by \"ФИО\"\n"
         "  run [--yes] [--once] [--dry-run] [--stage 1..7] [--lesson <id>]\n"
         "      [--max-attempts 3] [--max-steps 60] [--timeout 3600]\n"
         "      [--agent-cmd opencode]"
@@ -2259,6 +2605,11 @@ def main() -> int:
             print(usage)
             return 2
         return sha_command(positionals[0])
+    if command == "approve":
+        if len(positionals) != 1 or "--by" not in opts:
+            print(usage)
+            return 2
+        return approve_command(positionals[0], str(opts["--by"]))
     if positionals:
         print(f"ERROR: лишние аргументы: {' '.join(positionals)}")
         print(usage)

@@ -1,29 +1,32 @@
 #!/usr/bin/env python3
-"""Ворота этапа 0: репозиторий предмета готов к работе.
+"""Ворота этапа 1: репозиторий предмета готов к работе.
 
 Запуск из корня репозитория предмета:
     python3 scripts/check_repo.py
+    python3 scripts/check_repo.py --root PATH
 
 Проверяет то, что обещает скилл `init-course-repository`: структуру, заполненный
 `course.yaml`, арифметику часов, чистоту каталога и реестр нормативных
-документов. Содержание РП и КТП не проверяется — это этапы 1 и 2.
+документов. Содержание РП и КТП не проверяется — это следующие этапы.
 """
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+ROOT = DEFAULT_ROOT
 
 REQUIRED_DIRS = [
     "syllabus",
     "syllabus/normative",
     "course",
-    "projects",
+    "solutions",
     "templates",
     ".agents/skills",
     ".opencode/agents",
@@ -37,16 +40,18 @@ REQUIRED_FILES = [
     "docs/architecture.md",
     "docs/pipeline.md",
     "templates/titlepage.md",
+    "syllabus/normative.yml",
+    ".opencode/agents/models.yml",
 ]
-# Что нужно к этапу 1: специальность, квалификация, ПМ/МДК и часы.
-# Группа, курс, семестр, год и преподаватель появляются на этапе 2 (КТП) —
+# Что нужно к этапу 1: специальность, модуль, МДК/УД и часы.
+# Квалификация, группа, курс, семестр, год и преподаватель появляются позже —
 # на старте разработки их может не быть, и это не блокирует работу.
 DEFERRED_FIELDS = {
-    "group": "этап 2 (КТП на семестр)",
-    "study_year": "этап 2 (КТП на семестр)",
-    "semester": "этап 2 (КТП на семестр)",
-    "year": "этап 2 (КТП) и этап 5 (титульный лист УМК)",
-    "teacher": "этап 2 (КТП) и этап 5 (титульный лист УМК)",
+    "group": "этап КТП",
+    "study_year": "этап КТП",
+    "semester": "этап КТП",
+    "year": "этап КТП и этап УМК",
+    "teacher": "этап КТП и этап УМК",
 }
 HOUR_KEYS = ("theory", "practice", "selfstudy", "course_design", "consultation", "exam")
 PLACEHOLDERS = {
@@ -60,7 +65,7 @@ PLACEHOLDERS = {
 }
 SECRETS = re.compile(r"ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|"
                      r"sk-[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----")
-SECRET_SCAN_SKIP = (".agents", ".opencode", "scripts", "node_modules", "dist", ".git")
+SECRET_SCAN_SKIP = ("node_modules", "dist", ".git", "__pycache__")
 NORMATIVE_SKIP = ("scripts", "node_modules", "dist", ".git")
 
 ERRORS: list[str] = []
@@ -105,13 +110,11 @@ def check_structure() -> None:
 
 
 def check_clean(fresh: bool) -> None:
-    for name in ("dist", ".git"):
-        if not (ROOT / name).exists():
-            continue
+    if (ROOT / "dist").exists():
         if fresh:
-            error(f"в новом репозитории не должно быть {name}/ — удалить")
+            error("в новом репозитории не должно быть dist/ — удалить")
         else:
-            warn(f"{name}/ есть — для репозитория в работе это нормально")
+            warn("dist/ есть — для собранного курса это нормально")
     for path in ROOT.rglob("__pycache__"):
         error(f"мусор сборки: {path.relative_to(ROOT)}")
         break
@@ -126,17 +129,30 @@ def check_clean(fresh: bool) -> None:
             error(f"похоже на секрет: {path.relative_to(ROOT)}")
 
 
+def as_int(value, field: str) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        error(f"course.yaml: hours.{field} — не число: {value!r}")
+        return 0
+
+
 def check_metadata() -> dict:
     data = load_yaml("course.yaml")
     course = data.get("course") or {}
     hours = data.get("hours") or {}
 
-    for field in ("code", "title", "specialty", "qualification", "module", "repo_slug"):
+    for field in ("code", "title", "specialty", "module", "repo_slug"):
         value = str(course.get(field, "")).strip()
         if not value:
             error(f"course.yaml: пустое поле course.{field}")
         elif value in PLACEHOLDERS:
             error(f"course.yaml: course.{field} остался заглушкой «{value}»")
+
+    qualification = str(course.get("qualification", "") or "").strip()
+    if not qualification or qualification in PLACEHOLDERS:
+        warn("course.yaml: course.qualification не заполнено — понадобится к РП")
+
     for field, where in DEFERRED_FIELDS.items():
         value = str(course.get(field, "") or "").strip()
         if value and value not in PLACEHOLDERS:
@@ -145,17 +161,25 @@ def check_metadata() -> dict:
     slug = str(course.get("repo_slug", ""))
     if slug and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", slug):
         error(f"course.yaml: repo_slug «{slug}» — только латиница, цифры, точка и дефис")
-    if not course.get("stack"):
-        warn("course.yaml: пустой stack — примеры кода будет не на что опереть")
+    stack = course.get("stack") or []
+    stack_source = str(course.get("stack_source", "") or "").strip().lower()
+    if not stack_source:
+        stack_source = "custom" if stack else "poop"
+    if stack_source not in {"poop", "custom"}:
+        error("course.yaml: stack_source должен быть poop или custom")
+    elif stack_source == "custom" and not stack:
+        error("course.yaml: stack_source=custom, но stack пуст — задайте стек или верните ПООП")
 
-    total = int(hours.get("total") or 0)
-    parts = sum(int(hours.get(key) or 0) for key in HOUR_KEYS)
+    total = as_int(hours.get("total"), "total")
+    parts = sum(as_int(hours.get(key), key) for key in HOUR_KEYS)
     if total <= 0:
         error("course.yaml: hours.total не заполнен")
-    elif total != parts:
+    elif parts and total != parts:
         breakdown = " + ".join(str(hours.get(key) or 0) for key in HOUR_KEYS)
         error(f"course.yaml: hours.total={total}, а сумма по видам = {parts} ({breakdown}) — "
               f"часы не сходятся")
+    elif not parts:
+        warn("course.yaml: hours.total задан без разбивки — уточнить к РП/КТП")
     return course
 
 
@@ -163,7 +187,9 @@ def check_normative() -> None:
     data = load_yaml("syllabus/normative.yml")
     documents = data.get("documents") or []
     if not documents:
-        error("syllabus/normative.yml: нет документов — этап 1 остановится")
+        warn("syllabus/normative.yml: нет документов — к РП понадобятся ФГОС и учебный план")
+        warn("нет ФГОС специальности — понадобится к РП")
+        warn("нет учебного плана — понадобится к РП")
         return
     kinds: list[str] = []
     for doc in documents:
@@ -178,18 +204,23 @@ def check_normative() -> None:
         kinds.append(rel.lower())
     joined = " ".join(kinds)
     if "fgos" not in joined:
-        error("нет ФГОС специальности — РП собрать не из чего")
+        warn("нет ФГОС специальности — понадобится к РП")
     titles = " ".join(str(d.get("title", "")).lower() for d in documents)
     if "uchebny-plan" not in joined and not re.search(r"учебн\w*\s+план", titles):
-        error("нет учебного плана — часы и семестры брать не из чего")
+        warn("нет учебного плана — понадобится к РП")
     if not (ROOT / "templates" / "rp-pm.docx").exists() and \
             not (ROOT / "templates" / "rp-ud.docx").exists():
-        error("нет шаблона РП в templates/ — create-rp остановится")
-
-
+        warn("нет шаблона РП — понадобится к РП")
 
 
 def main() -> int:
+    global ROOT
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--root", default="", help="корень проверяемого репозитория")
+    args = ap.parse_args()
+    if args.root:
+        ROOT = Path(args.root).resolve()
+
     fresh = not (load_yaml("plan.yml").get("sections") or [])
     check_structure()
     check_clean(fresh)

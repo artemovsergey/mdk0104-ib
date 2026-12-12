@@ -3,7 +3,7 @@
 # .github/workflows/quality.yml (inputs.lycheeVersion).
 # Локальный прогон:
 #   docker run --rm -v "$PWD":/repo -w /repo lycheeverse/lychee:0.24.2 \
-#     --config /repo/lychee.toml --no-progress './**/*.md'
+#     --config lychee.toml --no-progress './**/*.md'
 
 max_retries = 2
 retry_wait_time = 2
@@ -18,10 +18,8 @@ exclude = [
   # Такие URL сверяются вручную по syllabus/sources.yml.
   '^https://book\.ru/',
   '^https://e\.lanbook\.com/',
-  # Тестовая система колледжа доступна только из локальной сети: с GitHub
-  # Actions её адрес не резолвится, и краулер не должен красить сборку.
+  # Тестовая система колледжа не резолвится из GitHub Actions.
   '^http://prep\.scc/',
-  # Ссылка на собственную публикацию: job links может стартовать раньше
-  # pages, и тогда ещё не задеплоенная страница выглядит как 404.
-  '^https://artemovsergey\.github\.io/mdk0104-ib243/',
+  # Собственная публикация: job links может стартовать раньше pages.
+  '^https://[^/]+\.github\.io/',
 ]

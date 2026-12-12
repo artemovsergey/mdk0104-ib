@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Работа с типами данных и преобразованиями</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-1.-работа-с-типами-данных-и-преобразованиями">Практическая работа 1. Работа с типами данных и преобразованиями</h1>
+<p><strong>Тема:</strong> значимые и ссылочные типы C#, явные и неявные преобразования, разбор строк, культура, переполнение, <code>Nullable&lt;T&gt;</code>.</p>
+<p><strong>Аудитория:</strong> студенты группы ИБ-243, специальность 09.02.07 «Информационные системы и программирование».</p>
+<p><strong>Время:</strong> 2 часа.</p>
+<p><strong>Пререквизиты:</strong> лекция 1 «Введение в платформу .NET и типы данных C#».</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Собрать консольное приложение и проект тестов, которые разбирают строки в типизированные значения и безопасно выполняют арифметику. Работа формирует ПК 1.2 «Разрабатывать программные модули в соответствии с техническим заданием» и ОК 02 «Использовать современные средства поиска, анализа и интерпретации информации, и информационные технологии для выполнения задач профессиональной деятельности».</p>
+<p>В результате вы:</p>
+<ul>
+<li>увидите, чем <code>int</code> отличается от <code>string</code> по значениям по умолчанию;</li>
+<li>потренируете явные и неявные преобразования;</li>
+<li>научитесь разбирать числа с указанием культуры;</li>
+<li>поймаете переполнение и обработаете отсутствие значения.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>Решение <code>Practice01.slnx</code> из двух проектов: консольного <code>src/Practice01</code> и тестового <code>tests/Practice01.Tests</code>. В консольном проекте три файла: <code>Program.cs</code>, <code>Converters.cs</code>, <code>OrderLine.cs</code>. В тестовом два: <code>ConvertersTests.cs</code>, <code>OrderLineTests.cs</code>.</p>
+<pre class="text"><code>practice-01/
+├── Practice01.slnx
+├── src/Practice01/
+│   ├── Practice01.csproj
+│   ├── Converters.cs
+│   ├── OrderLine.cs
+│   └── Program.cs
+└── tests/Practice01.Tests/
+    ├── Practice01.Tests.csproj
+    ├── ConvertersTests.cs
+    └── OrderLineTests.cs</code></pre>
+<p>К концу работы <code>dotnet test</code> показывает 16 зелёных тестов, а <code>dotnet run</code> печатает разбор строк, суммы в двух культурах, переполнение, скидку и строку заказа.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p><code>int</code>, <code>decimal</code>, <code>char</code> и <code>bool</code> — значимые типы: переменная хранит само значение, а <code>default(int)</code> равен 0. <code>string</code> и массивы — ссылочные: <code>default(string)</code> равен <code>null</code>, потому что переменная хранит ссылку. Компилятор не даст сравнить <code>null</code> с <code>int</code>, но <code>int?</code> (он же <code>Nullable&lt;int&gt;</code>) разрешает и значение, и <code>null</code>.</p>
+<p>Преобразования бывают неявными и явными. Расширяющие (<code>int</code> в <code>long</code>) компилятор делает сам, сужающие (<code>double</code> в <code>int</code>) требуют приведения: <code>(int)19.75</code> отбрасывает дробную часть и даёт 19. Приведение не округляет.</p>
+<p><code>Parse</code> бросает исключение на плохой строке, <code>TryParse</code> возвращает <code>bool</code> и безопасно отдаёт значение через <code>out</code>. Обе операции зависят от культуры: в ru-RU запятая разделяет дробную часть, а в en-US та же запятая разделяет тысячи. Поэтому культуру передают явно, если данные приходят из файла или сети.</p>
+<p>Переполнение целых по умолчанию не проверяется: <code>int.MaxValue + 1</code> молча становится отрицательным числом. Ключевое слово <code>checked</code> превращает это в <code>OverflowException</code>.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-создайте-решение-и-два-проекта">Шаг 1. Создайте решение и два проекта</h3>
+<p><strong>Зачем.</strong> Нужен каркас: консольный проект для демонстраций и тестовый проект, который видит его код через ссылку.</p>
+<p><strong>Выполните.</strong></p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> practice-01</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> practice-01</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice01</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-n</span> Practice01 <span class="at">-o</span> src/Practice01</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-n</span> Practice01.Tests <span class="at">-o</span> tests/Practice01.Tests</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice01.slnx add src/Practice01/Practice01.csproj</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice01.slnx add tests/Practice01.Tests/Practice01.Tests.csproj</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice01.Tests/Practice01.Tests.csproj <span class="dt">\</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    reference src/Practice01/Practice01.csproj</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice01.Tests/UnitTest1.cs</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Practice01.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Шаблоны сообщают о создании проектов, а последняя команда печатает итог сборки:</p>
+<pre class="text"><code>Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:03.24</code></pre>
+<p>Время сборки у вас будет другим.</p>
+<p><strong>Проверка.</strong> <code>dotnet build</code> завершился с кодом 0, в выводе есть <code>Build succeeded.</code> и <code>0 Error(s)</code>.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/1-p1/step-01-build.png" alt="Итог сборки Practice01.slnx" />
+<figcaption aria-hidden="true">Итог сборки Practice01.slnx</figcaption>
+</figure>
+<p><em>Рисунок 1. Запуск <code>dotnet build Practice01.slnx</code>: сборка прошла без предупреждений и ошибок.</em></p>
+<p><strong>Если пошло не так.</strong> Если команда <code>dotnet</code> не найдена, установите .NET SDK 10 и перезапустите терминал. Если шаблон создал <code>Practice01.sln</code> вместо <code>Practice01.slnx</code>, подставляйте это имя во все команды.</p>
+<h3 id="шаг-2.-посмотрите-значения-по-умолчанию">Шаг 2. Посмотрите значения по умолчанию</h3>
+<p><strong>Зачем.</strong> <code>default</code> показывает, что лежит в переменной до присваивания, и сразу выявляет разницу между значимым и ссылочным типом.</p>
+<p><strong>Выполните.</strong> Замените содержимое <code>src/Practice01/Program.cs</code>:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Globalization</span><span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>CultureInfo<span class="op">.</span><span class="fu">CurrentCulture</span> <span class="op">=</span> CultureInfo<span class="op">.</span><span class="fu">GetCultureInfo</span><span class="op">(</span><span class="st">&quot;ru-RU&quot;</span><span class="op">);</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Значения по умолчанию&quot;</span><span class="op">);</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> count <span class="op">=</span> <span class="kw">default</span><span class="op">;</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="dt">decimal</span> amount <span class="op">=</span> <span class="kw">default</span><span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span><span class="op">?</span> name <span class="op">=</span> <span class="kw">default</span><span class="op">;</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;int: {count}, decimal: {amount}&quot;</span><span class="op">);</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;string: {name ?? &quot;</span>null<span class="st">&quot;}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Затем запустите:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice01</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Значения по умолчанию
+int: 0, decimal: 0
+string: null</code></pre>
+<p><strong>Проверка.</strong> У <code>int</code> и <code>decimal</code> напечатан 0, у <code>string</code> напечатано <code>null</code>. Оператор <code>??</code> подставляет строку <code>"null"</code> только для вывода, сама переменная остаётся <code>null</code>.</p>
+<p><strong>Скриншот.</strong> Скриншот отсутствует: три строки вывода приведены выше.</p>
+<p><strong>Если пошло не так.</strong> Запись <code>var name = default;</code> не компилируется: компилятор не умеет выводить тип из <code>default</code>. Укажите тип явно, например <code>string? name = default;</code>.</p>
+<h3 id="шаг-3.-выполните-явные-и-неявные-преобразования">Шаг 3. Выполните явные и неявные преобразования</h3>
+<p><strong>Зачем.</strong> Приведение не округляет, а сужение требует явного указания типа. Это видно на <code>double</code> и <code>char</code>.</p>
+<p><strong>Выполните.</strong> Допишите в конец <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Явные преобразования&quot;</span><span class="op">);</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="dt">double</span> length <span class="op">=</span> <span class="fl">19.75</span><span class="op">;</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> truncated <span class="op">=</span> <span class="op">(</span><span class="dt">int</span><span class="op">)</span>length<span class="op">;</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="dt">char</span> letter <span class="op">=</span> <span class="ch">&#39;A&#39;</span><span class="op">;</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> code <span class="op">=</span> letter<span class="op">;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;19.75 -&gt; {truncated}, &#39;A&#39; -&gt; {code}&quot;</span><span class="op">);</span></span></code></pre></div>
+<div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice01</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Ниже шага 2 появится новый раздел:</p>
+<pre class="text"><code>Явные преобразования
+19.75 -&gt; 19, &#39;A&#39; -&gt; 65</code></pre>
+<p><strong>Проверка.</strong> Дробная часть <code>.75</code> отброшена, а не округлена до 20. Символ <code>'A'</code> неявно расширился до кода 65.</p>
+<p><strong>Скриншот.</strong> Скриншот отсутствует: новый фрагмент занимает две строки.</p>
+<p><strong>Если пошло не так.</strong> Строка <code>int truncated = length;</code> не компилируется: <code>double</code> шире <code>int</code>, нужно приведение <code>(int)length</code>.</p>
+<h3 id="шаг-4.-разберите-строку-в-int-через-tryparse">Шаг 4. Разберите строку в int через TryParse</h3>
+<p><strong>Зачем.</strong> Пользователь вводит текст, а не число. <code>TryParse</code> возвращает <code>false</code> вместо исключения и не роняет программу.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice01/Converters.cs</code>:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Globalization</span><span class="op">;</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice01<span class="op">;</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> Converters</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> <span class="dt">bool</span> <span class="fu">TryParseInt</span><span class="op">(</span><span class="dt">string</span><span class="op">?</span> text<span class="op">,</span> <span class="kw">out</span> <span class="dt">int</span> value<span class="op">)</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="dt">int</span><span class="op">.</span><span class="fu">TryParse</span><span class="op">(</span></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>            text<span class="op">,</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>            NumberStyles<span class="op">.</span><span class="fu">Integer</span><span class="op">,</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>            CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">,</span></span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>            <span class="kw">out</span> value<span class="op">);</span></span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>В начало <code>Program.cs</code> добавьте <code>using Practice01;</code>, а в конец:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Разбор целых чисел&quot;</span><span class="op">);</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span><span class="dt">string</span> input <span class="kw">in</span> <span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="st">&quot;42&quot;</span><span class="op">,</span> <span class="st">&quot;-7&quot;</span><span class="op">,</span> <span class="st">&quot;4,2&quot;</span><span class="op">,</span> <span class="st">&quot;abc&quot;</span> <span class="op">})</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> ok <span class="op">=</span> Converters<span class="op">.</span><span class="fu">TryParseInt</span><span class="op">(</span>input<span class="op">,</span> <span class="kw">out</span> <span class="dt">int</span> value<span class="op">);</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{input,-6} -&gt; {ok}, value = {value}&quot;</span><span class="op">);</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice01.Tests/ConvertersTests.cs</code>:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice01<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ConvertersTests</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Theory<span class="op">]</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;42&quot;</span><span class="op">,</span> <span class="kw">true</span><span class="op">,</span> <span class="dv">42</span><span class="op">)]</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;-7&quot;</span><span class="op">,</span> <span class="kw">true</span><span class="op">,</span> <span class="op">-</span><span class="dv">7</span><span class="op">)]</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;4,2&quot;</span><span class="op">,</span> <span class="kw">false</span><span class="op">,</span> <span class="dv">0</span><span class="op">)]</span></span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="st">&quot;abc&quot;</span><span class="op">,</span> <span class="kw">false</span><span class="op">,</span> <span class="dv">0</span><span class="op">)]</span></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span><span class="fu">InlineData</span><span class="op">(</span><span class="kw">null</span><span class="op">,</span> <span class="kw">false</span><span class="op">,</span> <span class="dv">0</span><span class="op">)]</span></span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">TryParseInt_RazbiraetTolkoCelye</span><span class="op">(</span></span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span><span class="op">?</span> text<span class="op">,</span></span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> expected<span class="op">,</span></span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> expectedValue<span class="op">)</span></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>        <span class="dt">bool</span> actual <span class="op">=</span> Converters<span class="op">.</span><span class="fu">TryParseInt</span><span class="op">(</span>text<span class="op">,</span> <span class="kw">out</span> <span class="dt">int</span> value<span class="op">);</span></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>expected<span class="op">,</span> actual<span class="op">);</span></span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>expectedValue<span class="op">,</span> value<span class="op">);</span></span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Запустите программу и тесты:</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice01</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice01.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> В консоли появится новый раздел:</p>
+<pre class="text"><code>Разбор целых чисел
+42     -&gt; True, value = 42
+-7     -&gt; True, value = -7
+4,2    -&gt; False, value = 0
+abc    -&gt; False, value = 0</code></pre>
+<p><code>dotnet test</code> завершается с кодом 0 и печатает <code>Passed: 5</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Из пяти наборов данных зелёными стали все пять: строка <code>4,2</code> не разобралась, потому что <code>NumberStyles.Integer</code> не разрешает дробную часть.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/1-p1/step-04-test.png" alt="Отчёт dotnet test после шага 4" />
+<figcaption aria-hidden="true">Отчёт dotnet test после шага 4</figcaption>
+</figure>
+<p><em>Рисунок 2. Запуск <code>dotnet test Practice01.slnx</code> после шага 4: пять тестов пройдены, ни один не упал.</em></p>
+<p><strong>Если пошло не так.</strong> Если компилятор пишет, что имя <code>Converters</code> не найдено, проверьте <code>using Practice01;</code> в начале <code>Program.cs</code>. Если <code>dotnet test</code> не видит тестов, убедитесь, что файл лежит в проекте <code>tests/Practice01.Tests</code>.</p>
+<h3 id="шаг-5.-разберите-сумму-с-учётом-культуры">Шаг 5. Разберите сумму с учётом культуры</h3>
+<p><strong>Зачем.</strong> Одна и та же запись <code>3,14</code> означает разные числа в разных культурах. Явная культура убирает зависимость от настроек машины.</p>
+<p><strong>Выполните.</strong> Добавьте в класс <code>Converters</code> два метода:</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">decimal</span> <span class="fu">ParseMoney</span><span class="op">(</span><span class="dt">string</span> text<span class="op">,</span> <span class="dt">string</span> cultureName<span class="op">)</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    CultureInfo culture <span class="op">=</span> CultureInfo<span class="op">.</span><span class="fu">GetCultureInfo</span><span class="op">(</span>cultureName<span class="op">);</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> <span class="dt">decimal</span><span class="op">.</span><span class="fu">Parse</span><span class="op">(</span>text<span class="op">,</span> NumberStyles<span class="op">.</span><span class="fu">Number</span><span class="op">,</span> culture<span class="op">);</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">string</span> <span class="fu">FormatMoney</span><span class="op">(</span><span class="dt">decimal</span> amount<span class="op">,</span> <span class="dt">string</span> cultureName<span class="op">)</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>    CultureInfo culture <span class="op">=</span> CultureInfo<span class="op">.</span><span class="fu">GetCultureInfo</span><span class="op">(</span>cultureName<span class="op">);</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> amount<span class="op">.</span><span class="fu">ToString</span><span class="op">(</span><span class="st">&quot;N2&quot;</span><span class="op">,</span> culture<span class="op">);</span></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Одна сумма в разных культурах&quot;</span><span class="op">);</span></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;ru-RU: {Converters.ParseMoney(&quot;</span><span class="dv">1234</span><span class="op">,</span><span class="dv">50</span><span class="st">&quot;, &quot;</span>ru<span class="op">-</span>RU<span class="st">&quot;)}&quot;</span><span class="op">);</span></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;en-US: {Converters.ParseMoney(&quot;</span><span class="dv">3</span><span class="op">,</span><span class="dv">14</span><span class="st">&quot;, &quot;</span>en<span class="op">-</span>US<span class="st">&quot;)}&quot;</span><span class="op">);</span></span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Форматирование 1234,5&quot;</span><span class="op">);</span></span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;ru-RU: {Converters.FormatMoney(1234.5m, &quot;</span>ru<span class="op">-</span>RU<span class="st">&quot;)}&quot;</span><span class="op">);</span></span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;en-US: {Converters.FormatMoney(1234.5m, &quot;</span>en<span class="op">-</span>US<span class="st">&quot;)}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте в класс <code>ConvertersTests</code> три теста:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">ParseMoney_RuRrRazbiraetZapyatuyu</span><span class="op">()</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>        <span class="fl">1234.50m</span><span class="op">,</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>        Converters<span class="op">.</span><span class="fu">ParseMoney</span><span class="op">(</span><span class="st">&quot;1234,50&quot;</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">));</span></span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">ParseMoney_EnUsChitaetZapyatuyuKakGruppy</span><span class="op">()</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">314</span>m<span class="op">,</span> Converters<span class="op">.</span><span class="fu">ParseMoney</span><span class="op">(</span><span class="st">&quot;3,14&quot;</span><span class="op">,</span> <span class="st">&quot;en-US&quot;</span><span class="op">));</span></span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">FormatMoney_RaznyeKultury</span><span class="op">()</span></span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> ru <span class="op">=</span> Converters<span class="op">.</span><span class="fu">FormatMoney</span><span class="op">(</span><span class="fl">1234.5m</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">);</span></span>
+<span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a>    <span class="dt">string</span> en <span class="op">=</span> Converters<span class="op">.</span><span class="fu">FormatMoney</span><span class="op">(</span><span class="fl">1234.5m</span><span class="op">,</span> <span class="st">&quot;en-US&quot;</span><span class="op">);</span></span>
+<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;1\u00A0234,50&quot;</span><span class="op">,</span> ru<span class="op">);</span></span>
+<span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;1,234.50&quot;</span><span class="op">,</span> en<span class="op">);</span></span>
+<span id="cb17-23"><a href="#cb17-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb18"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice01</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice01.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Одна сумма в разных культурах
+ru-RU: 1234,50
+en-US: 314
+
+Форматирование 1234,5
+ru-RU: 1 234,50
+en-US: 1,234.50</code></pre>
+<p>Пробел между <code>1</code> и <code>234</code> в строке ru-RU неразрывный (U+00A0). В тесте он записан как <code>\u00A0</code>, поэтому сравнение строк точное. <code>dotnet test</code> печатает <code>Passed: 8</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Запись <code>3,14</code> в культуре en-US дала 314: там запятая разделяет тысячи. В ru-RU та же запись дала бы 3,14.</p>
+<p><strong>Скриншот.</strong> Скриншот отсутствует: важнее сверить числа в тексте, чем шрифт на картинке.</p>
+<p><strong>Если пошло не так.</strong> Если <code>1234,50</code> не разбирается, проверьте, что передали <code>NumberStyles.Number</code> и культуру ru-RU. Если форматирование вернуло <code>1234.50</code> с точкой, вы вывели <code>decimal</code> напрямую, а не через <code>FormatMoney</code>.</p>
+<h3 id="шаг-6.-проверьте-переполнение">Шаг 6. Проверьте переполнение</h3>
+<p><strong>Зачем.</strong> По умолчанию целочисленная арифметика молча заворачивается. <code>checked</code> превращает ошибку в исключение, которое можно поймать.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>Converters</code>:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">int</span> <span class="fu">AddChecked</span><span class="op">(</span><span class="dt">int</span> left<span class="op">,</span> <span class="dt">int</span> right<span class="op">)</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> <span class="kw">checked</span><span class="op">(</span>left <span class="op">+</span> right<span class="op">);</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Переполнение int&quot;</span><span class="op">);</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> max <span class="op">=</span> <span class="dt">int</span><span class="op">.</span><span class="fu">MaxValue</span><span class="op">;</span></span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;unchecked: {unchecked(max + 1)}&quot;</span><span class="op">);</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a><span class="kw">try</span></span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>Converters<span class="op">.</span><span class="fu">AddChecked</span><span class="op">(</span>max<span class="op">,</span> <span class="dv">1</span><span class="op">));</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a><span class="kw">catch</span> <span class="op">(</span>OverflowException error<span class="op">)</span></span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;checked: {error.GetType().Name}&quot;</span><span class="op">);</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте тест:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">AddChecked_BrosaetPriPerepolnenii</span><span class="op">()</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> Converters<span class="op">.</span><span class="fu">AddChecked</span><span class="op">(</span><span class="dv">1</span><span class="op">,</span> <span class="dv">2</span><span class="op">));</span></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Throws</span><span class="op">&lt;</span>OverflowException<span class="op">&gt;(</span></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">()</span> <span class="op">=&gt;</span> Converters<span class="op">.</span><span class="fu">AddChecked</span><span class="op">(</span><span class="dt">int</span><span class="op">.</span><span class="fu">MaxValue</span><span class="op">,</span> <span class="dv">1</span><span class="op">));</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb23"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice01</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice01.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Переполнение int
+unchecked: -2147483648
+checked: OverflowException</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 9</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Без проверки сумма стала отрицательной, с <code>checked</code> появилось имя исключения. Тест подтверждает оба сценария.</p>
+<p><strong>Скриншот.</strong> Скриншот отсутствует: исключение видно в текстовом выводе.</p>
+<p><strong>Если пошло не так.</strong> Если <code>checked</code> не бросил исключение, вы, вероятно, написали <code>left + right</code> без <code>checked</code>. Ключевое слово действует только на выражение внутри скобок.</p>
+<h3 id="шаг-7.-обработайте-отсутствие-значения">Шаг 7. Обработайте отсутствие значения</h3>
+<p><strong>Зачем.</strong> Скидки может не быть. <code>decimal?</code> честно описывает это в типе, а <code>switch</code> выбирает правило по коду.</p>
+<p><strong>Выполните.</strong> Добавьте в <code>Converters</code>:</p>
+<div class="sourceCode" id="cb25"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> <span class="dt">decimal</span><span class="op">?</span> <span class="fu">Discount</span><span class="op">(</span><span class="dt">decimal</span> price<span class="op">,</span> <span class="dt">string</span><span class="op">?</span> promoCode<span class="op">)</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> <span class="op">(</span><span class="dt">string</span><span class="op">.</span><span class="fu">IsNullOrEmpty</span><span class="op">(</span>promoCode<span class="op">))</span></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">null</span><span class="op">;</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">return</span> promoCode <span class="kw">switch</span></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;STUDENT&quot;</span> <span class="op">=&gt;</span> price <span class="op">*</span> <span class="fl">0.10m</span><span class="op">,</span></span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;TEACHER&quot;</span> <span class="op">=&gt;</span> price <span class="op">*</span> <span class="fl">0.20m</span><span class="op">,</span></span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>        _ <span class="op">=&gt;</span> <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">ArgumentOutOfRangeException</span><span class="op">(</span><span class="fu">nameof</span><span class="op">(</span>promoCode<span class="op">)),</span></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb26"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb26-1"><a href="#cb26-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb26-2"><a href="#cb26-2" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span><span class="st">&quot;Скидка&quot;</span><span class="op">);</span></span>
+<span id="cb26-3"><a href="#cb26-3" aria-hidden="true" tabindex="-1"></a><span class="dt">decimal</span> price <span class="op">=</span> <span class="dv">1500</span>m<span class="op">;</span></span>
+<span id="cb26-4"><a href="#cb26-4" aria-hidden="true" tabindex="-1"></a><span class="dt">decimal</span><span class="op">?</span> discount <span class="op">=</span> Converters<span class="op">.</span><span class="fu">Discount</span><span class="op">(</span>price<span class="op">,</span> <span class="st">&quot;STUDENT&quot;</span><span class="op">);</span></span>
+<span id="cb26-5"><a href="#cb26-5" aria-hidden="true" tabindex="-1"></a><span class="dt">string</span> discountText <span class="op">=</span> discount<span class="op">.</span><span class="fu">HasValue</span></span>
+<span id="cb26-6"><a href="#cb26-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">?</span> Converters<span class="op">.</span><span class="fu">FormatMoney</span><span class="op">(</span>discount<span class="op">.</span><span class="fu">Value</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">)</span></span>
+<span id="cb26-7"><a href="#cb26-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">:</span> <span class="st">&quot;нет&quot;</span><span class="op">;</span></span>
+<span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;скидка: {discountText}&quot;</span><span class="op">);</span></span>
+<span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a><span class="dt">decimal</span><span class="op">?</span> noCode <span class="op">=</span> Converters<span class="op">.</span><span class="fu">Discount</span><span class="op">(</span>price<span class="op">,</span> <span class="kw">null</span><span class="op">);</span></span>
+<span id="cb26-10"><a href="#cb26-10" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;без кода: {noCode?.ToString() ?? &quot;</span>нет<span class="st">&quot;}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте три теста:</p>
+<div class="sourceCode" id="cb27"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">Discount_BezKodaVozvrashchaetNull</span><span class="op">()</span></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Null</span><span class="op">(</span>Converters<span class="op">.</span><span class="fu">Discount</span><span class="op">(</span><span class="dv">1000</span>m<span class="op">,</span> <span class="kw">null</span><span class="op">));</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Null</span><span class="op">(</span>Converters<span class="op">.</span><span class="fu">Discount</span><span class="op">(</span><span class="dv">1000</span>m<span class="op">,</span> <span class="st">&quot;&quot;</span><span class="op">));</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">Discount_StudentPoluchaetDesyatProcentov</span><span class="op">()</span></span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">100</span>m<span class="op">,</span> Converters<span class="op">.</span><span class="fu">Discount</span><span class="op">(</span><span class="dv">1000</span>m<span class="op">,</span> <span class="st">&quot;STUDENT&quot;</span><span class="op">));</span></span>
+<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">200</span>m<span class="op">,</span> Converters<span class="op">.</span><span class="fu">Discount</span><span class="op">(</span><span class="dv">1000</span>m<span class="op">,</span> <span class="st">&quot;TEACHER&quot;</span><span class="op">));</span></span>
+<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">Discount_NeizvestnyiKodBrosaetIskluchenie</span><span class="op">()</span></span>
+<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb27-18"><a href="#cb27-18" aria-hidden="true" tabindex="-1"></a>    Assert<span class="op">.</span><span class="fu">Throws</span><span class="op">&lt;</span>ArgumentOutOfRangeException<span class="op">&gt;(</span></span>
+<span id="cb27-19"><a href="#cb27-19" aria-hidden="true" tabindex="-1"></a>        <span class="op">()</span> <span class="op">=&gt;</span> Converters<span class="op">.</span><span class="fu">Discount</span><span class="op">(</span><span class="dv">1000</span>m<span class="op">,</span> <span class="st">&quot;VIP&quot;</span><span class="op">));</span></span>
+<span id="cb27-20"><a href="#cb27-20" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb28"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice01</span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice01.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong></p>
+<pre class="text"><code>Скидка
+скидка: 150,00
+без кода: нет</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 12</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Для <code>STUDENT</code> скидка равна 10 процентам от 1500, для <code>null</code> вернулось отсутствие значения, для <code>VIP</code> тест ждёт исключение.</p>
+<p><strong>Скриншот.</strong> Скриншот отсутствует: вывод скидки короткий.</p>
+<p><strong>Если пошло не так.</strong> Если программа падает на <code>discount.Value</code>, значит, <code>discount</code> равен <code>null</code>. Проверяйте <code>HasValue</code> или используйте <code>?.</code> и <code>??</code>.</p>
+<h3 id="шаг-8.-соберите-строку-заказа-и-прогоните-тесты">Шаг 8. Соберите строку заказа и прогоните тесты</h3>
+<p><strong>Зачем.</strong> Отдельные преобразования складываются в разбор реальной строки: имя, количество и цена приходят из текста, а итог считается через <code>decimal</code>.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice01/OrderLine.cs</code>:</p>
+<div class="sourceCode" id="cb30"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Globalization</span><span class="op">;</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice01<span class="op">;</span></span>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> record <span class="fu">OrderLine</span><span class="op">(</span><span class="dt">string</span> Name<span class="op">,</span> <span class="dt">int</span> Quantity<span class="op">,</span> <span class="dt">decimal</span> Price<span class="op">)</span></span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">decimal</span> Total <span class="op">=&gt;</span> Quantity <span class="op">*</span> Price<span class="op">;</span></span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">static</span> OrderLine <span class="fu">Parse</span><span class="op">(</span><span class="dt">string</span> line<span class="op">,</span> <span class="dt">string</span> cultureName<span class="op">)</span></span>
+<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span><span class="op">[]</span> parts <span class="op">=</span> line<span class="op">.</span><span class="fu">Split</span><span class="op">(</span><span class="ch">&#39;;&#39;</span><span class="op">);</span></span>
+<span id="cb30-12"><a href="#cb30-12" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>parts<span class="op">.</span><span class="fu">Length</span> <span class="op">!=</span> <span class="dv">3</span><span class="op">)</span></span>
+<span id="cb30-13"><a href="#cb30-13" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span></span>
+<span id="cb30-14"><a href="#cb30-14" aria-hidden="true" tabindex="-1"></a>            <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">FormatException</span><span class="op">(</span></span>
+<span id="cb30-15"><a href="#cb30-15" aria-hidden="true" tabindex="-1"></a>                <span class="st">&quot;Ожидается три поля: имя;количество;цена&quot;</span><span class="op">);</span></span>
+<span id="cb30-16"><a href="#cb30-16" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb30-17"><a href="#cb30-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-18"><a href="#cb30-18" aria-hidden="true" tabindex="-1"></a>        CultureInfo culture <span class="op">=</span> CultureInfo<span class="op">.</span><span class="fu">GetCultureInfo</span><span class="op">(</span>cultureName<span class="op">);</span></span>
+<span id="cb30-19"><a href="#cb30-19" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> name <span class="op">=</span> parts<span class="op">[</span><span class="dv">0</span><span class="op">].</span><span class="fu">Trim</span><span class="op">();</span></span>
+<span id="cb30-20"><a href="#cb30-20" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> quantity <span class="op">=</span> <span class="dt">int</span><span class="op">.</span><span class="fu">Parse</span><span class="op">(</span>parts<span class="op">[</span><span class="dv">1</span><span class="op">],</span> CultureInfo<span class="op">.</span><span class="fu">InvariantCulture</span><span class="op">);</span></span>
+<span id="cb30-21"><a href="#cb30-21" aria-hidden="true" tabindex="-1"></a>        <span class="dt">decimal</span> price <span class="op">=</span> <span class="dt">decimal</span><span class="op">.</span><span class="fu">Parse</span><span class="op">(</span></span>
+<span id="cb30-22"><a href="#cb30-22" aria-hidden="true" tabindex="-1"></a>            parts<span class="op">[</span><span class="dv">2</span><span class="op">],</span></span>
+<span id="cb30-23"><a href="#cb30-23" aria-hidden="true" tabindex="-1"></a>            NumberStyles<span class="op">.</span><span class="fu">Number</span><span class="op">,</span></span>
+<span id="cb30-24"><a href="#cb30-24" aria-hidden="true" tabindex="-1"></a>            culture<span class="op">);</span></span>
+<span id="cb30-25"><a href="#cb30-25" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">OrderLine</span><span class="op">(</span>name<span class="op">,</span> quantity<span class="op">,</span> price<span class="op">);</span></span>
+<span id="cb30-26"><a href="#cb30-26" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb30-27"><a href="#cb30-27" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Допишите в <code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb31"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>OrderLine line <span class="op">=</span> OrderLine<span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;Кофе;3;129,90&quot;</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">);</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span></span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>    $<span class="st">&quot;{line.Name}: {line.Quantity} x {line.Price} = {line.Total}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice01.Tests/OrderLineTests.cs</code>:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice01<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> OrderLineTests</span>
+<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Parse_RazbiraetStrokuZakaza</span><span class="op">()</span></span>
+<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a>        OrderLine line <span class="op">=</span> OrderLine<span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;Кофе;3;129,90&quot;</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">);</span></span>
+<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;Кофе&quot;</span><span class="op">,</span> line<span class="op">.</span><span class="fu">Name</span><span class="op">);</span></span>
+<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">3</span><span class="op">,</span> line<span class="op">.</span><span class="fu">Quantity</span><span class="op">);</span></span>
+<span id="cb32-12"><a href="#cb32-12" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="fl">129.90m</span><span class="op">,</span> line<span class="op">.</span><span class="fu">Price</span><span class="op">);</span></span>
+<span id="cb32-13"><a href="#cb32-13" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="fl">389.70m</span><span class="op">,</span> line<span class="op">.</span><span class="fu">Total</span><span class="op">);</span></span>
+<span id="cb32-14"><a href="#cb32-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-15"><a href="#cb32-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-16"><a href="#cb32-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-17"><a href="#cb32-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Parse_RecordSravnivaetsyaPoZnacheniyu</span><span class="op">()</span></span>
+<span id="cb32-18"><a href="#cb32-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-19"><a href="#cb32-19" aria-hidden="true" tabindex="-1"></a>        OrderLine expected <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;Кофе&quot;</span><span class="op">,</span> <span class="dv">3</span><span class="op">,</span> <span class="fl">129.90m</span><span class="op">);</span></span>
+<span id="cb32-20"><a href="#cb32-20" aria-hidden="true" tabindex="-1"></a>        OrderLine actual <span class="op">=</span> OrderLine<span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;Кофе;3;129,90&quot;</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">);</span></span>
+<span id="cb32-21"><a href="#cb32-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-22"><a href="#cb32-22" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>expected<span class="op">,</span> actual<span class="op">);</span></span>
+<span id="cb32-23"><a href="#cb32-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-24"><a href="#cb32-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-25"><a href="#cb32-25" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-26"><a href="#cb32-26" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Parse_BrosaetPriDvuhPolyah</span><span class="op">()</span></span>
+<span id="cb32-27"><a href="#cb32-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-28"><a href="#cb32-28" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Throws</span><span class="op">&lt;</span>FormatException<span class="op">&gt;(</span></span>
+<span id="cb32-29"><a href="#cb32-29" aria-hidden="true" tabindex="-1"></a>            <span class="op">()</span> <span class="op">=&gt;</span> OrderLine<span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;Кофе;3&quot;</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">));</span></span>
+<span id="cb32-30"><a href="#cb32-30" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-31"><a href="#cb32-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb32-32"><a href="#cb32-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb32-33"><a href="#cb32-33" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Parse_BrosaetPriNechislovomKolichestve</span><span class="op">()</span></span>
+<span id="cb32-34"><a href="#cb32-34" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb32-35"><a href="#cb32-35" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Throws</span><span class="op">&lt;</span>FormatException<span class="op">&gt;(</span></span>
+<span id="cb32-36"><a href="#cb32-36" aria-hidden="true" tabindex="-1"></a>            <span class="op">()</span> <span class="op">=&gt;</span> OrderLine<span class="op">.</span><span class="fu">Parse</span><span class="op">(</span><span class="st">&quot;Кофе;три;129,90&quot;</span><span class="op">,</span> <span class="st">&quot;ru-RU&quot;</span><span class="op">));</span></span>
+<span id="cb32-37"><a href="#cb32-37" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb32-38"><a href="#cb32-38" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb33"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> run <span class="at">--project</span> src/Practice01</span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> test Practice01.slnx</span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> В конце консольного вывода появится строка:</p>
+<pre class="text"><code>Кофе: 3 x 129,90 = 389,70</code></pre>
+<p><code>dotnet test</code> печатает <code>Passed: 16</code>, <code>Failed: 0</code>.</p>
+<p><strong>Проверка.</strong> Все 16 тестов зелёные. Строка <code>Кофе;3</code> без цены и строка с количеством <code>три</code> дают <code>FormatException</code>, а не тихо превращаются в ноль.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/1-p1/step-08-test.png" alt="Отчёт dotnet test после шага 8" />
+<figcaption aria-hidden="true">Отчёт dotnet test после шага 8</figcaption>
+</figure>
+<p><em>Рисунок 3. Запуск <code>dotnet test Practice01.slnx</code> после шага 8: пройдены все 16 тестов.</em></p>
+<p><strong>Если пошло не так.</strong> Если цена разобралась как 12990, вы передали инвариантную культуру вместо ru-RU: запятая стала разделителем тысяч. Если <code>Total</code> не совпадает с ожиданием, проверьте, что умножаете <code>Quantity</code> на <code>Price</code>, а не складываете.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Общий контракт для всех бригад: сигнатуры методов в <code>Converters</code> и <code>OrderLine.Parse</code> не меняются, все 16 тестов остаются зелёными. Бригада получает свою культуру, строку заказа, промокод и контекст. Номер строки таблицы совпадает с номером бригады.</p>
+<p>Приёмочный критерий проверяйте так: разберите свою строку через <code>OrderLine.Parse</code>, посчитайте <code>Total</code> и вызовите <code>Discount(Total, промокод)</code>.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Входные данные: культура, строка, промокод</th>
+<th>Приёмочный критерий</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>ru-RU</code>, <code>Кофе;3;129,90</code>, <code>STUDENT</code></td>
+<td><code>3 × 129.90 = 389.70</code>; скидка <code>38.97</code></td>
+<td>Кофейня самообслуживания</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td><code>ru-RU</code>, <code>Чай;2;89,50</code>, <code>TEACHER</code></td>
+<td><code>2 × 89.50 = 179.00</code>; скидка <code>35.80</code></td>
+<td>Чайная лавка</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td><code>ru-RU</code>, <code>Книга;1;1250,00</code>, без кода</td>
+<td><code>1 × 1250.00 = 1250.00</code>; скидка <code>null</code></td>
+<td>Книжный магазин</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td><code>en-US</code>, <code>Кофе;3;129.90</code>, <code>TEACHER</code></td>
+<td><code>3 × 129.90 = 389.70</code>; скидка <code>77.94</code></td>
+<td>Кофейня у вокзала</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td><code>en-US</code>, <code>Печенье;10;35.25</code>, <code>STUDENT</code></td>
+<td><code>10 × 35.25 = 352.50</code>; скидка <code>35.25</code></td>
+<td>Пекарня</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td><code>de-DE</code>, <code>Сок;4;99,90</code>, <code>STUDENT</code></td>
+<td><code>4 × 99.90 = 399.60</code>; скидка <code>39.96</code></td>
+<td>Соковый бар</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td><code>de-DE</code>, <code>Шоколад;2;149,90</code>, <code>TEACHER</code></td>
+<td><code>2 × 149.90 = 299.80</code>; скидка <code>59.96</code></td>
+<td>Кондитерская</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td><code>ru-RU</code>, <code>Хлеб;1;45,00</code>, <code>VIP</code></td>
+<td>исключение <code>ArgumentOutOfRangeException</code></td>
+<td>Хлебный киоск</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td><code>en-US</code>, <code>Молоко;2;79.90</code>, без кода</td>
+<td><code>2 × 79.90 = 159.80</code>; скидка <code>null</code></td>
+<td>Молочная ферма</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td><code>ru-RU</code>, <code>Сыр;1;899,00</code>, <code>STUDENT</code></td>
+<td><code>1 × 899.00 = 899.00</code>; скидка <code>89.90</code></td>
+<td>Сыроварня</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td><code>de-DE</code>, <code>Яблоко;6;15,50</code>, без кода</td>
+<td><code>6 × 15.50 = 93.00</code>; скидка <code>null</code></td>
+<td>Фруктовый ларёк</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td><code>ru-RU</code>, <code>Ручка;12;24,90</code>, <code>TEACHER</code></td>
+<td><code>12 × 24.90 = 298.80</code>; скидка <code>59.76</code></td>
+<td>Канцелярский магазин</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td><code>en-US</code>, <code>Тетрадь;5;39.90</code>, <code>VIP</code></td>
+<td>для VIP исключение <code>ArgumentOutOfRangeException</code></td>
+<td>Школьный склад</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td><code>de-DE</code>, <code>Кофе;2;129,90</code>, <code>STUDENT</code></td>
+<td><code>2 × 129.90 = 259.80</code>; скидка <code>25.98</code></td>
+<td>Кофейный автомат</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td><code>en-US</code>, <code>Чай;7;89.50</code>, <code>TEACHER</code></td>
+<td><code>7 × 89.50 = 626.50</code>; скидка <code>125.30</code></td>
+<td>Чайный клуб</td>
+</tr>
+</tbody>
+</table>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Сборка решения без ошибок и предупреждений</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Все тесты зелёные</td>
+<td>25</td>
+</tr>
+<tr class="odd">
+<td><code>TryParseInt</code> разбирает только целые и не падает на <code>null</code></td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td><code>ParseMoney</code> и <code>FormatMoney</code> учитывают культуру</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Переполнение обрабатывается через <code>checked</code></td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>Discount</code> возвращает <code>null</code> для пустого кода</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td><code>OrderLine.Parse</code> разбирает строку и считает <code>Total</code></td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Контрольные вопросы отвечены, отчёт сдан</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Код соответствует варианту бригады</td>
+<td>10</td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Чем <code>default(int)</code> отличается от <code>default(string)</code> и почему?</li>
+<li>Почему <code>(int)19.75</code> даёт 19, а не 20?</li>
+<li>В чём разница между <code>Parse</code> и <code>TryParse</code> и когда выбирают каждый?</li>
+<li>Почему <code>decimal.Parse("3,14", CultureInfo.InvariantCulture)</code> даёт 314?</li>
+<li>Что произойдёт при <code>int.MaxValue + 1</code> и чем это отличается от <code>checked</code>?</li>
+<li>Зачем нужен <code>Nullable&lt;decimal&gt;</code> и что делает оператор <code>??</code>?</li>
+<li>Почему <code>OrderLine</code> объявлен как <code>record</code>, а не как обычный класс?</li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Решение лежит в папке <code>practice-01</code> и содержит <code>Practice01.slnx</code>, проект приложения и проект тестов.</li>
+<li>Коммитятся только исходники (<code>*.cs</code>, <code>*.csproj</code>, <code>*.slnx</code>). Папки <code>bin/</code> и <code>obj/</code> не коммитятся.</li>
+<li><code>dotnet test Practice01.slnx</code> проходит без ошибок.</li>
+<li>В коде нет закомментированных блоков и заглушек.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>Лекция 1 «Введение в платформу .NET и типы данных C#»: <code>course/chapter-01/lecture-01.md</code>.</li>
+<li>Эталонное решение: <code>solutions/practice-01/</code>.</li>
+<li>Документация .NET: https://learn.microsoft.com/dotnet/.</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>

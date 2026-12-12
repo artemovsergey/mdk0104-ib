@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Реализация наследования и виртуальных методов</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="../index.html">МДК 01.04 · Системное программирование</a>
+  <nav>
+    <a href="../index.html">План</a>
+    <a href="../umk.html">УМК</a>
+  </nav>
+</header>
+
+<main>
+<h1 id="практическая-работа-8.-реализация-наследования-и-виртуальных-методов">Практическая работа 8. Реализация наследования и виртуальных методов</h1>
+<p><strong>Тема:</strong> наследование, <code>base(...)</code>, виртуальные и абстрактные методы, полиморфизм, <code>protected</code>, <code>sealed override</code>, переопределение <code>ToString</code>.</p>
+<p><strong>Аудитория:</strong> студенты группы ИБ-243, специальность 09.02.07 «Информационные системы и программирование».</p>
+<p><strong>Время:</strong> 2 часа.</p>
+<p><strong>Пререквизиты:</strong> лекция «Объектно-ориентированное программирование» (<code>course/chapter-02/lecture-03.md</code>) и практическая работа 7 «Создание классов и объектов».</p>
+<h2 id="цель-работы">Цель работы</h2>
+<p>Собрать консольное приложение и проект тестов, в которых иерархия классов описывает события журнала безопасности: базовый класс хранит источник и важность события, наследники добавляют свои данные и по-разному считают риск. Работа формирует ПК 1.2 «Разрабатывать программные модули в соответствии с техническим заданием» и ОК 05 «Осуществлять устную и письменную коммуникацию на государственном языке Российской Федерации с учётом особенностей социального и культурного контекста»: имена классов, сообщения и отчёт должны читаться человеком.</p>
+<p>В результате вы:</p>
+<ul>
+<li>объявите базовый класс с конструктором и виртуальным методом;</li>
+<li>унаследуете класс и передадите данные в базовый конструктор через <code>base(...)</code>;</li>
+<li>переопределите метод через <code>override</code> и вызовете версию предка через <code>base.Describe()</code>;</li>
+<li>сделаете базовый класс абстрактным и добавите абстрактный член;</li>
+<li>соберёте полиморфный список ссылок базового типа и увидите, чей метод вызывается;</li>
+<li>откроете член наследникам через <code>protected</code> и запретите дальнейшее переопределение через <code>sealed</code>;</li>
+<li>переопределите <code>ToString</code> и проверите, какой метод срабатывает при печати.</li>
+</ul>
+<h2 id="что-должно-получиться">Что должно получиться</h2>
+<p>Решение <code>Practice04.slnx</code> из двух проектов: консольного <code>src/Practice04</code> и тестового <code>tests/Practice04.Tests</code>. В приложении пять файлов, в тестовом проекте один.</p>
+<pre class="text"><code>practice-04/
+├── Practice04.slnx
+├── src/Practice04/
+│   ├── Practice04.csproj
+│   ├── AuditEvent.cs
+│   ├── LoginEvent.cs
+│   ├── FileAccessEvent.cs
+│   ├── CriticalLoginEvent.cs
+│   └── Program.cs
+└── tests/Practice04.Tests/
+    ├── Practice04.Tests.csproj
+    └── AuditEventTests.cs</code></pre>
+<p>К концу работы <code>dotnet test</code> показывает 14 зелёных тестов, а <code>dotnet run</code> печатает два одинаковых отчёта: первый через <code>ToString</code>, второй через <code>Describe</code>.</p>
+<h2 id="теоретическая-часть">Теоретическая часть</h2>
+<p>Наследование позволяет производному классу получить члены базового и добавить свои. Запись <code>class LoginEvent : AuditEvent</code> означает «вход в систему является событием аудита»: у входа есть всё, что есть у события, плюс имя пользователя. Конструктор наследника обязан привести базовую часть в согласованное состояние, поэтому первым делом вызывает конструктор предка: <code>: base(source, severity)</code>.</p>
+<p>Виртуальный метод объявляется в базовом классе словом <code>virtual</code>, а наследник заменяет реализацию словом <code>override</code>. Компилятор проверяет, что у типа ссылки есть метод с такой сигнатурой, но конкретную реализацию среда выполнения выбирает по фактическому типу объекта. Поэтому <code>AuditEvent item = new LoginEvent(...)</code> вызывает <code>LoginEvent.Describe</code>. Если внутри переопределения нужна работа предка, её вызывают через <code>base.Describe()</code>.</p>
+<p>Абстрактный класс нельзя создать напрямую: он описывает неполный тип. Абстрактный член объявляет сигнатуру без тела, и каждый конкретный наследник обязан дать реализацию. Модификатор <code>protected</code> открывает член наследникам, но закрывает внешнему коду. <code>sealed override</code> завершает цепочку: следующий наследник не сможет переопределить метод ещё раз.</p>
+<p><code>ToString</code> объявлен в <code>object</code> и потому доступен любому типу. <code>Console.WriteLine(item)</code> вызывает <code>ToString</code>. Если базовый класс переопределил <code>ToString</code> и внутри вызвал виртуальный <code>Describe</code>, то сработает самая производная реализация <code>Describe</code>, хотя сам <code>ToString</code> объявлен один раз.</p>
+<h2 id="пошаговая-реализация">Пошаговая реализация</h2>
+<h3 id="шаг-1.-создайте-решение-и-базовый-класс-с-конструктором">Шаг 1. Создайте решение и базовый класс с конструктором</h3>
+<p><strong>Зачем.</strong> Нужен каркас из консольного проекта и проекта тестов, а затем минимальный класс <code>AuditEvent</code>: он хранит источник и важность события, а <code>Describe</code> собирает их в читаемую строку. Пока класс конкретный, его можно создать напрямую и проверить конструктор.</p>
+<p><strong>Выполните.</strong></p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> practice-04</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> practice-04</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new sln <span class="at">-n</span> Practice04</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new console <span class="at">-n</span> Practice04 <span class="at">-o</span> src/Practice04</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> new xunit <span class="at">-n</span> Practice04.Tests <span class="at">-o</span> tests/Practice04.Tests</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice04.slnx add src/Practice04/Practice04.csproj</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> sln Practice04.slnx add tests/Practice04.Tests/Practice04.Tests.csproj</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> add tests/Practice04.Tests/Practice04.Tests.csproj <span class="dt">\</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    reference src/Practice04/Practice04.csproj</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="fu">rm</span> tests/Practice04.Tests/UnitTest1.cs</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="ex">dotnet</span> build Practice04.slnx</span></code></pre></div>
+<p>Шаблоны сообщают о создании решения и проектов. Сборка заканчивается так:</p>
+<pre class="text"><code>Build succeeded.
+    0 Warning(s)
+    0 Error(s)</code></pre>
+<p>Время сборки у вас будет другим.</p>
+<p>Создайте <code>src/Practice04/AuditEvent.cs</code>:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice04<span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> AuditEvent</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">AuditEvent</span><span class="op">(</span><span class="dt">string</span> source<span class="op">,</span> <span class="dt">int</span> severity<span class="op">)</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>        Source <span class="op">=</span> source<span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>        Severity <span class="op">=</span> severity<span class="op">;</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Source <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Severity <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">virtual</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Source}: важность {Severity}&quot;</span><span class="op">;</span></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice04/Program.cs</code>:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice04<span class="op">;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>AuditEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">5</span><span class="op">);</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>item<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span></code></pre></div>
+<p>Создайте <code>tests/Practice04.Tests/AuditEventTests.cs</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice04<span class="op">.</span><span class="fu">Tests</span><span class="op">;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> AuditEventTests</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Constructor_ZapominaetIstochnikIVazhnost</span><span class="op">()</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>        AuditEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">5</span><span class="op">);</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Source</span><span class="op">);</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">5</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Severity</span><span class="op">);</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Describe_SoderzhitIstochnikIVazhnost</span><span class="op">()</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>        AuditEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">5</span><span class="op">);</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;5&quot;</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> <code>dotnet run --project src/Practice04</code> выводит:</p>
+<pre class="text"><code>server-01: важность 5</code></pre>
+<p><code>dotnet test Practice04.slnx</code> заканчивается строкой:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2</code></pre>
+<p><strong>Проверка.</strong> Сборка прошла с кодом 0, программа напечатала источник и важность, оба теста зелёные.</p>
+<p><strong>Скриншот.</strong> Не снимается: результат шага виден в выводе сборки и тестов.</p>
+<p><strong>Если пошло не так.</strong> Если <code>dotnet</code> не найден, установите .NET SDK 10 и перезапустите терминал. Если шаблон создал <code>Practice04.sln</code> вместо <code>Practice04.slnx</code>, подставляйте это имя во все команды. Если тест не видит <code>AuditEvent</code>, проверьте ссылку на проект приложения и пространство имён <code>Practice04</code> в обоих файлах.</p>
+<h3 id="шаг-2.-унаследуйте-класс-и-вызовите-base...">Шаг 2. Унаследуйте класс и вызовите <code>base(...)</code></h3>
+<p><strong>Зачем.</strong> <code>LoginEvent</code> добавляет имя пользователя, но источник и важность по-прежнему хранит базовый класс. Вызов <code>: base(source, severity)</code> передаёт эти данные наверх, а наследник занимается только своим полем.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice04/LoginEvent.cs</code>:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice04<span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> LoginEvent <span class="op">:</span> AuditEvent</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LoginEvent</span><span class="op">(</span><span class="dt">string</span> source<span class="op">,</span> <span class="dt">int</span> severity<span class="op">,</span> <span class="dt">string</span> user<span class="op">)</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>source<span class="op">,</span> severity<span class="op">)</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>        User <span class="op">=</span> user<span class="op">;</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> User <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice04/Program.cs</code>:</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice04<span class="op">;</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>LoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;auth-02&quot;</span><span class="op">,</span> <span class="dv">6</span><span class="op">,</span> <span class="st">&quot;petrova&quot;</span><span class="op">);</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>item<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span></code></pre></div>
+<p>Добавьте в <code>tests/Practice04.Tests/AuditEventTests.cs</code> класс для проверки наследника:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> LoginEventTests</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Constructor_CherezBaseZapolnyaetBazovyePolya</span><span class="op">()</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>        LoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;auth-02&quot;</span><span class="op">,</span> <span class="dv">6</span><span class="op">,</span> <span class="st">&quot;petrova&quot;</span><span class="op">);</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;auth-02&quot;</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Source</span><span class="op">);</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">6</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Severity</span><span class="op">);</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Constructor_ZapominaetPolzovatelya</span><span class="op">()</span></span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>        LoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;auth-02&quot;</span><span class="op">,</span> <span class="dv">6</span><span class="op">,</span> <span class="st">&quot;petrova&quot;</span><span class="op">);</span></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="st">&quot;petrova&quot;</span><span class="op">,</span> item<span class="op">.</span><span class="fu">User</span><span class="op">);</span></span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа вызывает унаследованный <code>Describe</code>:</p>
+<pre class="text"><code>auth-02: важность 6</code></pre>
+<p><code>dotnet test Practice04.slnx</code> показывает четыре зелёных теста:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4</code></pre>
+<p><strong>Проверка.</strong> <code>Source</code> и <code>Severity</code> заполнены через базовый конструктор, <code>User</code> хранит имя, всего четыре теста.</p>
+<p><strong>Скриншот.</strong> Не требуется: вывод и число тестов приведены выше.</p>
+<p><strong>Если пошло не так.</strong> Если компилятор пишет <code>CS7036</code> про отсутствующий аргумент, проверьте, что конструктор наследника вызывает <code>: base(source, severity)</code>. Если <code>Source</code> пуст, аргументы переданы не в том порядке. Если <code>LoginEvent</code> не видит <code>AuditEvent</code>, оба файла должны иметь одно пространство имён <code>Practice04</code>.</p>
+<h3 id="шаг-3.-переопределите-describe-и-вызовите-base.describe">Шаг 3. Переопределите <code>Describe</code> и вызовите <code>base.Describe()</code></h3>
+<p><strong>Зачем.</strong> Унаследованный метод ничего не знает о пользователе. Переопределение добавляет его к строке, а <code>base.Describe()</code> берёт готовую базовую часть, не повторяя формат источника и важности.</p>
+<p><strong>Выполните.</strong> Замените <code>src/Practice04/LoginEvent.cs</code>:</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice04<span class="op">;</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> LoginEvent <span class="op">:</span> AuditEvent</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">LoginEvent</span><span class="op">(</span><span class="dt">string</span> source<span class="op">,</span> <span class="dt">int</span> severity<span class="op">,</span> <span class="dt">string</span> user<span class="op">)</span></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>source<span class="op">,</span> severity<span class="op">)</span></span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>        User <span class="op">=</span> user<span class="op">;</span></span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> User <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span></span>
+<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> $<span class="st">&quot;{base.Describe()}, вход {User}&quot;</span><span class="op">;</span></span>
+<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><code>Program.cs</code> не меняется: он уже вызывает <code>item.Describe()</code>.</p>
+<p>Добавьте в класс <code>LoginEventTests</code>:</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Describe_DobavlyaetPolzovatelyaKBazovoiStroko</span><span class="op">()</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>        LoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;auth-02&quot;</span><span class="op">,</span> <span class="dv">6</span><span class="op">,</span> <span class="st">&quot;petrova&quot;</span><span class="op">);</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> text <span class="op">=</span> item<span class="op">.</span><span class="fu">Describe</span><span class="op">();</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">StartsWith</span><span class="op">(</span><span class="st">&quot;auth-02: важность 6&quot;</span><span class="op">,</span> text<span class="op">);</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;petrova&quot;</span><span class="op">,</span> text<span class="op">);</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает:</p>
+<pre class="text"><code>auth-02: важность 6, вход petrova</code></pre>
+<p><code>dotnet test Practice04.slnx</code> показывает пять зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     5, Skipped:     0, Total:     5</code></pre>
+<p><strong>Проверка.</strong> Строка начинается с базовой части и содержит имя пользователя, тест на <code>StartsWith</code> подтверждает, что <code>base.Describe()</code> действительно вызван.</p>
+<p><strong>Скриншот.</strong> Не снимается: результат шага виден в выводе программы и тестов.</p>
+<p><strong>Если пошло не так.</strong> Если строка не содержит пользователя, метод объявлен без <code>override</code> или в нём нет <code>User</code>. Если базовая часть исчезла, вызов <code>base.Describe()</code> потерялся. Если компилятор пишет <code>CS0114</code>, в базовом классе нет <code>virtual</code> либо в наследнике стоит <code>new</code>.</p>
+<h3 id="шаг-4.-сделайте-класс-абстрактным-и-добавьте-абстрактный-член">Шаг 4. Сделайте класс абстрактным и добавьте абстрактный член</h3>
+<p><strong>Зачем.</strong> Событие без конкретного вида не имеет смысла, а риск каждый вид считает по-своему. Абстрактный класс запрещает пустой объект, а абстрактный <code>RiskScore</code> заставляет каждого наследника дать формулу.</p>
+<p><strong>Выполните.</strong> Замените <code>src/Practice04/AuditEvent.cs</code>:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice04<span class="op">;</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">abstract</span> <span class="kw">class</span> AuditEvent</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">AuditEvent</span><span class="op">(</span><span class="dt">string</span> source<span class="op">,</span> <span class="dt">int</span> severity<span class="op">)</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>        Source <span class="op">=</span> source<span class="op">;</span></span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>        Severity <span class="op">=</span> severity<span class="op">;</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Source <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">int</span> Severity <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">virtual</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> $<span class="st">&quot;{Source}: важность {Severity}&quot;</span><span class="op">;</span></span>
+<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">abstract</span> <span class="dt">int</span> <span class="fu">RiskScore</span><span class="op">();</span></span>
+<span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>В <code>src/Practice04/LoginEvent.cs</code> добавьте после <code>Describe</code>:</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">int</span> <span class="fu">RiskScore</span><span class="op">()</span> <span class="op">=&gt;</span> Severity <span class="op">*</span> <span class="dv">2</span><span class="op">;</span></span></code></pre></div>
+<p>Замените <code>src/Practice04/Program.cs</code>:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice04<span class="op">;</span></span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>LoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;auth-02&quot;</span><span class="op">,</span> <span class="dv">6</span><span class="op">,</span> <span class="st">&quot;petrova&quot;</span><span class="op">);</span></span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{item.Describe()}, риск {item.RiskScore()}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>В <code>AuditEventTests.cs</code> замените в двух тестах первого класса строку <code>AuditEvent item = new("server-01", 5);</code> на:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>        LoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">5</span><span class="op">,</span> <span class="st">&quot;ivanov&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>и добавьте в <code>LoginEventTests</code>:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RiskScore_UdvaivaetVazhnost</span><span class="op">()</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>        LoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;auth-02&quot;</span><span class="op">,</span> <span class="dv">6</span><span class="op">,</span> <span class="st">&quot;petrova&quot;</span><span class="op">);</span></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">12</span><span class="op">,</span> item<span class="op">.</span><span class="fu">RiskScore</span><span class="op">());</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div>
+<p>Теперь проверьте запрет на создание абстрактного объекта. Добавьте в конец <code>Program.cs</code> строку:</p>
+<div class="sourceCode" id="cb23"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>_ <span class="op">=</span> <span class="kw">new</span> <span class="fu">AuditEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">5</span><span class="op">);</span></span></code></pre></div>
+<p>и соберите проект: <code>dotnet build src/Practice04/Practice04.csproj</code>. Сообщение компилятора (перенесено по ширине):</p>
+<pre class="text"><code>error CS0144: Cannot create an instance of the abstract type or
+interface &#39;AuditEvent&#39;</code></pre>
+<p>Удалите эту строку.</p>
+<p><strong>Ожидаемый вывод.</strong> После удаления программа печатает:</p>
+<pre class="text"><code>auth-02: важность 6, вход petrova, риск 12</code></pre>
+<p><code>dotnet test Practice04.slnx</code> показывает шесть зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     6, Skipped:     0, Total:     6</code></pre>
+<p><strong>Проверка.</strong> <code>new AuditEvent(...)</code> не компилируется с <code>CS0144</code>, у входа риск равен 12, все тесты зелёные.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/2-p4/step-04-cs0144.png" alt="Ошибка CS0144 при создании абстрактного класса" />
+<figcaption aria-hidden="true">Ошибка CS0144 при создании абстрактного класса</figcaption>
+</figure>
+<p><em>Рисунок 1. Сборка после попытки создать <code>AuditEvent</code>: компилятор выдаёт <code>CS0144</code>.</em></p>
+<p><strong>Если пошло не так.</strong> Если тесты первого класса не компилируются, в них остался <code>new AuditEvent(...)</code>: абстрактный тип нельзя создавать. Если <code>LoginEvent</code> не компилируется, <code>RiskScore</code> объявлен без <code>override</code>. Если ошибка <code>CS0144</code> не появляется, класс не помечен <code>abstract</code>.</p>
+<h3 id="шаг-5.-соберите-полиморфный-список">Шаг 5. Соберите полиморфный список</h3>
+<p><strong>Зачем.</strong> Отчёт должен обрабатывать разные виды событий одинаково. Список <code>List&lt;AuditEvent&gt;</code> хранит ссылки базового типа, а вызовы <code>Describe</code> и <code>RiskScore</code> попадают в реализацию фактического объекта, без <code>if</code> по типам.</p>
+<p><strong>Выполните.</strong> Создайте <code>src/Practice04/FileAccessEvent.cs</code>:</p>
+<div class="sourceCode" id="cb27"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb27-1"><a href="#cb27-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice04<span class="op">;</span></span>
+<span id="cb27-2"><a href="#cb27-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-3"><a href="#cb27-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FileAccessEvent <span class="op">:</span> AuditEvent</span>
+<span id="cb27-4"><a href="#cb27-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb27-5"><a href="#cb27-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">FileAccessEvent</span><span class="op">(</span><span class="dt">string</span> source<span class="op">,</span> <span class="dt">int</span> severity<span class="op">,</span> <span class="dt">string</span> path<span class="op">)</span></span>
+<span id="cb27-6"><a href="#cb27-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>source<span class="op">,</span> severity<span class="op">)</span></span>
+<span id="cb27-7"><a href="#cb27-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb27-8"><a href="#cb27-8" aria-hidden="true" tabindex="-1"></a>        Path <span class="op">=</span> path<span class="op">;</span></span>
+<span id="cb27-9"><a href="#cb27-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb27-10"><a href="#cb27-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-11"><a href="#cb27-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">string</span> Path <span class="op">{</span> <span class="kw">get</span><span class="op">;</span> <span class="op">}</span></span>
+<span id="cb27-12"><a href="#cb27-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-13"><a href="#cb27-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span></span>
+<span id="cb27-14"><a href="#cb27-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> $<span class="st">&quot;{base.Describe()}, файл {Path}&quot;</span><span class="op">;</span></span>
+<span id="cb27-15"><a href="#cb27-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb27-16"><a href="#cb27-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">int</span> <span class="fu">RiskScore</span><span class="op">()</span> <span class="op">=&gt;</span> Severity <span class="op">+</span> <span class="dv">3</span><span class="op">;</span></span>
+<span id="cb27-17"><a href="#cb27-17" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice04/Program.cs</code>:</p>
+<div class="sourceCode" id="cb28"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice04<span class="op">;</span></span>
+<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>AuditEvent<span class="op">&gt;</span> events <span class="op">=</span></span>
+<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a><span class="op">[</span></span>
+<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">LoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="st">&quot;ivanov&quot;</span><span class="op">),</span></span>
+<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">FileAccessEvent</span><span class="op">(</span><span class="st">&quot;files-02&quot;</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="st">&quot;/etc/passwd&quot;</span><span class="op">),</span></span>
+<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a><span class="op">];</span></span>
+<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>AuditEvent item <span class="kw">in</span> events<span class="op">)</span></span>
+<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{item.RiskScore()}: {item.Describe()}&quot;</span><span class="op">);</span></span>
+<span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в тот же файл тестов класс для доступа к файлам:</p>
+<div class="sourceCode" id="cb29"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> FileAccessEventTests</span>
+<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RiskScore_DobavlyaetTri</span><span class="op">()</span></span>
+<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a>        FileAccessEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;files-02&quot;</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="st">&quot;/etc/passwd&quot;</span><span class="op">);</span></span>
+<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">10</span><span class="op">,</span> item<span class="op">.</span><span class="fu">RiskScore</span><span class="op">());</span></span>
+<span id="cb29-9"><a href="#cb29-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb29-10"><a href="#cb29-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-11"><a href="#cb29-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb29-12"><a href="#cb29-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Describe_CherezBazovuyuSsylkuVybiraetSvoiMetod</span><span class="op">()</span></span>
+<span id="cb29-13"><a href="#cb29-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb29-14"><a href="#cb29-14" aria-hidden="true" tabindex="-1"></a>        AuditEvent item <span class="op">=</span> <span class="kw">new</span> <span class="fu">FileAccessEvent</span><span class="op">(</span><span class="st">&quot;files-02&quot;</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="st">&quot;/etc/passwd&quot;</span><span class="op">);</span></span>
+<span id="cb29-15"><a href="#cb29-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb29-16"><a href="#cb29-16" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;файл /etc/passwd&quot;</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb29-17"><a href="#cb29-17" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">IsType</span><span class="op">&lt;</span>FileAccessEvent<span class="op">&gt;(</span>item<span class="op">);</span></span>
+<span id="cb29-18"><a href="#cb29-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb29-19"><a href="#cb29-19" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает две строки:</p>
+<pre class="text"><code>8: server-01: важность 4, вход ivanov
+10: files-02: важность 7, файл /etc/passwd</code></pre>
+<p><code>dotnet test Practice04.slnx</code> показывает восемь зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:     8, Skipped:     0, Total:     8</code></pre>
+<p><strong>Проверка.</strong> В списке лежат объекты разных типов, но цикл работает с <code>AuditEvent</code>, и каждая строка получает свой <code>Describe</code> и свой <code>RiskScore</code>.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/2-p4/step-05-polimorfizm.png" alt="Полиморфный вывод списка событий" />
+<figcaption aria-hidden="true">Полиморфный вывод списка событий</figcaption>
+</figure>
+<p><em>Рисунок 2. Полиморфный список: вызов через ссылку <code>AuditEvent</code> попадает в метод фактического типа.</em></p>
+<p><strong>Если пошло не так.</strong> Если обе строки одинаковые, в цикле вызывается конкретный тип вместо <code>AuditEvent</code> или метод не виртуальный. Если <code>List&lt;AuditEvent&gt;</code> не принимает <code>FileAccessEvent</code>, проверьте наследование. Если риск файла равен 7, <code>RiskScore</code> вернул важность без <code>+ 3</code>.</p>
+<h3 id="шаг-6.-откройте-protected-член-и-закрепите-sealed-override">Шаг 6. Откройте <code>protected</code>-член и закрепите <code>sealed override</code></h3>
+<p><strong>Зачем.</strong> Наследникам нужен уровень важности, но внешнему коду это вычисление недоступно: его закрывает <code>protected</code>. Критический вход расширяет обычный вход, но его описание и риск уже окончательны, поэтому переопределения помечены <code>sealed</code>: дальнейшее наследование не должно менять их молча.</p>
+<p><strong>Выполните.</strong> В <code>src/Practice04/AuditEvent.cs</code> добавьте после свойства <code>Severity</code>:</p>
+<div class="sourceCode" id="cb32"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="dt">string</span> Level <span class="op">=&gt;</span> Severity <span class="op">&gt;=</span> <span class="dv">8</span> <span class="op">?</span> <span class="st">&quot;высокая&quot;</span> <span class="op">:</span> <span class="st">&quot;обычная&quot;</span><span class="op">;</span></span></code></pre></div>
+<p>В <code>LoginEvent.Describe</code> и <code>FileAccessEvent.Describe</code> добавьте уровень в конец строки:</p>
+<div class="sourceCode" id="cb33"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span></span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> $<span class="st">&quot;{base.Describe()}, вход {User} ({Level})&quot;</span><span class="op">;</span></span></code></pre></div>
+<div class="sourceCode" id="cb34"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span></span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> $<span class="st">&quot;{base.Describe()}, файл {Path} ({Level})&quot;</span><span class="op">;</span></span></code></pre></div>
+<p>Создайте <code>src/Practice04/CriticalLoginEvent.cs</code>:</p>
+<div class="sourceCode" id="cb35"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="kw">namespace</span> Practice04<span class="op">;</span></span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> CriticalLoginEvent <span class="op">:</span> LoginEvent</span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">CriticalLoginEvent</span><span class="op">(</span><span class="dt">string</span> source<span class="op">,</span> <span class="dt">int</span> severity<span class="op">,</span> <span class="dt">string</span> user<span class="op">)</span></span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="kw">base</span><span class="op">(</span>source<span class="op">,</span> severity<span class="op">,</span> user<span class="op">)</span></span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-10"><a href="#cb35-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span></span>
+<span id="cb35-11"><a href="#cb35-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">=&gt;</span> $<span class="st">&quot;[КРИТИЧНО] {base.Describe()}&quot;</span><span class="op">;</span></span>
+<span id="cb35-12"><a href="#cb35-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-13"><a href="#cb35-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">override</span> <span class="dt">int</span> <span class="fu">RiskScore</span><span class="op">()</span> <span class="op">=&gt;</span> <span class="kw">base</span><span class="op">.</span><span class="fu">RiskScore</span><span class="op">()</span> <span class="op">+</span> <span class="dv">10</span><span class="op">;</span></span>
+<span id="cb35-14"><a href="#cb35-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Замените <code>src/Practice04/Program.cs</code>:</p>
+<div class="sourceCode" id="cb36"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice04<span class="op">;</span></span>
+<span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>AuditEvent<span class="op">&gt;</span> events <span class="op">=</span></span>
+<span id="cb36-4"><a href="#cb36-4" aria-hidden="true" tabindex="-1"></a><span class="op">[</span></span>
+<span id="cb36-5"><a href="#cb36-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">LoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="st">&quot;ivanov&quot;</span><span class="op">),</span></span>
+<span id="cb36-6"><a href="#cb36-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">FileAccessEvent</span><span class="op">(</span><span class="st">&quot;files-02&quot;</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="st">&quot;/etc/passwd&quot;</span><span class="op">),</span></span>
+<span id="cb36-7"><a href="#cb36-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">CriticalLoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">),</span></span>
+<span id="cb36-8"><a href="#cb36-8" aria-hidden="true" tabindex="-1"></a><span class="op">];</span></span>
+<span id="cb36-9"><a href="#cb36-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb36-10"><a href="#cb36-10" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>AuditEvent item <span class="kw">in</span> events<span class="op">)</span></span>
+<span id="cb36-11"><a href="#cb36-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb36-12"><a href="#cb36-12" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{item.RiskScore()}: {item.Describe()}&quot;</span><span class="op">);</span></span>
+<span id="cb36-13"><a href="#cb36-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в класс <code>FileAccessEventTests</code>:</p>
+<div class="sourceCode" id="cb37"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Describe_DostupaetsyaKProtectedUrovnyu</span><span class="op">()</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>        FileAccessEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;files-02&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;/etc/shadow&quot;</span><span class="op">);</span></span>
+<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;(высокая)&quot;</span><span class="op">,</span> item<span class="op">.</span><span class="fu">Describe</span><span class="op">());</span></span>
+<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span></code></pre></div>
+<p>и добавьте новый класс:</p>
+<div class="sourceCode" id="cb38"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> CriticalLoginEventTests</span>
+<span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb38-3"><a href="#cb38-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb38-4"><a href="#cb38-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Describe_NachinaetSMarkeraIKonchaetUrovnem</span><span class="op">()</span></span>
+<span id="cb38-5"><a href="#cb38-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb38-6"><a href="#cb38-6" aria-hidden="true" tabindex="-1"></a>        CriticalLoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">);</span></span>
+<span id="cb38-7"><a href="#cb38-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-8"><a href="#cb38-8" aria-hidden="true" tabindex="-1"></a>        <span class="dt">string</span> text <span class="op">=</span> item<span class="op">.</span><span class="fu">Describe</span><span class="op">();</span></span>
+<span id="cb38-9"><a href="#cb38-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-10"><a href="#cb38-10" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">StartsWith</span><span class="op">(</span><span class="st">&quot;[КРИТИЧНО]&quot;</span><span class="op">,</span> text<span class="op">);</span></span>
+<span id="cb38-11"><a href="#cb38-11" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Contains</span><span class="op">(</span><span class="st">&quot;admin&quot;</span><span class="op">,</span> text<span class="op">);</span></span>
+<span id="cb38-12"><a href="#cb38-12" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">EndsWith</span><span class="op">(</span><span class="st">&quot;(высокая)&quot;</span><span class="op">,</span> text<span class="op">);</span></span>
+<span id="cb38-13"><a href="#cb38-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb38-14"><a href="#cb38-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-15"><a href="#cb38-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb38-16"><a href="#cb38-16" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">RiskScore_DobavlyaetDesyat</span><span class="op">()</span></span>
+<span id="cb38-17"><a href="#cb38-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb38-18"><a href="#cb38-18" aria-hidden="true" tabindex="-1"></a>        CriticalLoginEvent item <span class="op">=</span> <span class="kw">new</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">);</span></span>
+<span id="cb38-19"><a href="#cb38-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb38-20"><a href="#cb38-20" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="dv">28</span><span class="op">,</span> item<span class="op">.</span><span class="fu">RiskScore</span><span class="op">());</span></span>
+<span id="cb38-21"><a href="#cb38-21" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb38-22"><a href="#cb38-22" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Проверьте, что <code>Level</code> закрыт снаружи. Добавьте в конец <code>Program.cs</code> строку:</p>
+<div class="sourceCode" id="cb39"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>_ <span class="op">=</span> events<span class="op">[</span><span class="dv">0</span><span class="op">].</span><span class="fu">Level</span><span class="op">;</span></span></code></pre></div>
+<p>Сборка останавливается (сообщение перенесено по ширине):</p>
+<pre class="text"><code>error CS0122: &#39;AuditEvent.Level&#39; is inaccessible due to its
+protection level</code></pre>
+<p>Удалите строку. Теперь проверьте запрет на переопределение. Добавьте в конец <code>CriticalLoginEvent.cs</code>:</p>
+<div class="sourceCode" id="cb41"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb41-1"><a href="#cb41-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> SuperCritical <span class="op">:</span> CriticalLoginEvent</span>
+<span id="cb41-2"><a href="#cb41-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb41-3"><a href="#cb41-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="fu">SuperCritical</span><span class="op">()</span> <span class="op">:</span> <span class="kw">base</span><span class="op">(</span><span class="st">&quot;s&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">)</span> <span class="op">{</span> <span class="op">}</span></span>
+<span id="cb41-4"><a href="#cb41-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb41-5"><a href="#cb41-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">Describe</span><span class="op">()</span> <span class="op">=&gt;</span> <span class="st">&quot;&quot;</span><span class="op">;</span></span>
+<span id="cb41-6"><a href="#cb41-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Сборка сообщает (перенесено по ширине):</p>
+<pre class="text"><code>error CS0239: &#39;SuperCritical.Describe()&#39;: cannot override inherited
+member &#39;CriticalLoginEvent.Describe()&#39; because it is sealed</code></pre>
+<p>Удалите класс <code>SuperCritical</code>.</p>
+<p><strong>Ожидаемый вывод.</strong> Программа печатает три строки:</p>
+<pre class="text"><code>8: server-01: важность 4, вход ivanov (обычная)
+10: files-02: важность 7, файл /etc/passwd (обычная)
+28: [КРИТИЧНО] server-01: важность 9, вход admin (высокая)</code></pre>
+<p><code>dotnet test Practice04.slnx</code> показывает одиннадцать зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    11, Skipped:     0, Total:    11</code></pre>
+<p><strong>Проверка.</strong> <code>events[0].Level</code> не компилируется с <code>CS0122</code>, повторное переопределение даёт <code>CS0239</code>, критический вход получает 28 баллов риска.</p>
+<p><strong>Скриншот.</strong> Не снимается: обе ошибки компилятора разобраны в тексте.</p>
+<p><strong>Если пошло не так.</strong> Если <code>Level</code> доступен из <code>Program</code>, модификатор остался <code>public</code> или <code>internal</code>. Если <code>CS0239</code> не появляется, в <code>CriticalLoginEvent</code> нет <code>sealed</code>. Если <code>(высокая)</code> не печатается, <code>Level</code> вычисляется по другому порогу или не добавлен в строку.</p>
+<h3 id="шаг-7.-переопределите-tostring-и-проверьте-какой-метод-вызывается">Шаг 7. Переопределите <code>ToString</code> и проверьте, какой метод вызывается</h3>
+<p><strong>Зачем.</strong> <code>Console.WriteLine(item)</code> вызывает <code>ToString</code>, унаследованный от <code>object</code>. Если базовый класс переопределит <code>ToString</code> и внутри вызовет виртуальный <code>Describe</code>, печать начнёт работать для всех наследников сразу, а сработает самая производная реализация.</p>
+<p><strong>Выполните.</strong> В <code>src/Practice04/AuditEvent.cs</code> добавьте после <code>RiskScore</code>:</p>
+<div class="sourceCode" id="cb45"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="kw">override</span> <span class="dt">string</span> <span class="fu">ToString</span><span class="op">()</span> <span class="op">=&gt;</span> <span class="fu">Describe</span><span class="op">();</span></span></code></pre></div>
+<p>Замените <code>src/Practice04/Program.cs</code>:</p>
+<div class="sourceCode" id="cb46"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice04<span class="op">;</span></span>
+<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a>AuditEvent item <span class="op">=</span> <span class="kw">new</span> <span class="fu">CriticalLoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">);</span></span>
+<span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;Describe: {item.Describe()}&quot;</span><span class="op">);</span></span>
+<span id="cb46-6"><a href="#cb46-6" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;ToString: {item}&quot;</span><span class="op">);</span></span>
+<span id="cb46-7"><a href="#cb46-7" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;object: {((object)item).ToString()}&quot;</span><span class="op">);</span></span></code></pre></div>
+<p>Добавьте в <code>AuditEventTests.cs</code> класс для проверки печати:</p>
+<div class="sourceCode" id="cb47"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ToStringTests</span>
+<span id="cb47-2"><a href="#cb47-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb47-3"><a href="#cb47-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb47-4"><a href="#cb47-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">ToString_SovpadaetSDescribe</span><span class="op">()</span></span>
+<span id="cb47-5"><a href="#cb47-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb47-6"><a href="#cb47-6" aria-hidden="true" tabindex="-1"></a>        AuditEvent item <span class="op">=</span> <span class="kw">new</span> <span class="fu">LoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="st">&quot;ivanov&quot;</span><span class="op">);</span></span>
+<span id="cb47-7"><a href="#cb47-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb47-8"><a href="#cb47-8" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span>item<span class="op">.</span><span class="fu">Describe</span><span class="op">(),</span> item<span class="op">.</span><span class="fu">ToString</span><span class="op">());</span></span>
+<span id="cb47-9"><a href="#cb47-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb47-10"><a href="#cb47-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb47-11"><a href="#cb47-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb47-12"><a href="#cb47-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">ToString_CherezObjectVyzyvaetSamyiProizvodnyiMetod</span><span class="op">()</span></span>
+<span id="cb47-13"><a href="#cb47-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb47-14"><a href="#cb47-14" aria-hidden="true" tabindex="-1"></a>        AuditEvent item <span class="op">=</span> <span class="kw">new</span> <span class="fu">CriticalLoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">);</span></span>
+<span id="cb47-15"><a href="#cb47-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb47-16"><a href="#cb47-16" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">StartsWith</span><span class="op">(</span><span class="st">&quot;[КРИТИЧНО]&quot;</span><span class="op">,</span> <span class="op">((</span><span class="dt">object</span><span class="op">)</span>item<span class="op">).</span><span class="fu">ToString</span><span class="op">());</span></span>
+<span id="cb47-17"><a href="#cb47-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb47-18"><a href="#cb47-18" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> Все три строки совпадают:</p>
+<pre class="text"><code>Describe: [КРИТИЧНО] server-01: важность 9, вход admin (высокая)
+ToString: [КРИТИЧНО] server-01: важность 9, вход admin (высокая)
+object: [КРИТИЧНО] server-01: важность 9, вход admin (высокая)</code></pre>
+<p><code>dotnet test Practice04.slnx</code> показывает тринадцать зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    13, Skipped:     0, Total:    13</code></pre>
+<p><strong>Проверка.</strong> <code>ToString</code> объявлен один раз в базовом классе, но возвращает результат <code>CriticalLoginEvent.Describe</code>, потому что вызов виртуальный.</p>
+<p><strong>Скриншот.</strong> Не снимается: совпадение трёх строк и есть проверка.</p>
+<p><strong>Если пошло не так.</strong> Если <code>Console.WriteLine(item)</code> печатает <code>Practice04.CriticalLoginEvent</code>, <code>ToString</code> не переопределён: нужен <code>override</code>. Если маркера <code>[КРИТИЧНО]</code> нет, <code>ToString</code> вызывает не <code>Describe</code>, а что-то другое. Если <code>((object)item).ToString()</code> даёт короткую строку, в базовом классе вызван не виртуальный метод.</p>
+<h3 id="шаг-8.-соберите-итоговый-отчёт-и-прогоните-все-тесты">Шаг 8. Соберите итоговый отчёт и прогоните все тесты</h3>
+<p><strong>Зачем.</strong> Отчёт объединяет всё: печать через <code>ToString</code>, сортировку по риску и повторный вывод через <code>Describe</code>. Сортировка работает с <code>List&lt;AuditEvent&gt;</code> и сравнивает <code>RiskScore</code>, поэтому порядок не зависит от типов элементов.</p>
+<p><strong>Выполните.</strong> Замените <code>src/Practice04/Program.cs</code>:</p>
+<div class="sourceCode" id="cb50"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Practice04<span class="op">;</span></span>
+<span id="cb50-2"><a href="#cb50-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-3"><a href="#cb50-3" aria-hidden="true" tabindex="-1"></a>List<span class="op">&lt;</span>AuditEvent<span class="op">&gt;</span> events <span class="op">=</span></span>
+<span id="cb50-4"><a href="#cb50-4" aria-hidden="true" tabindex="-1"></a><span class="op">[</span></span>
+<span id="cb50-5"><a href="#cb50-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">LoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="st">&quot;ivanov&quot;</span><span class="op">),</span></span>
+<span id="cb50-6"><a href="#cb50-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">FileAccessEvent</span><span class="op">(</span><span class="st">&quot;files-02&quot;</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="st">&quot;/etc/passwd&quot;</span><span class="op">),</span></span>
+<span id="cb50-7"><a href="#cb50-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">CriticalLoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">),</span></span>
+<span id="cb50-8"><a href="#cb50-8" aria-hidden="true" tabindex="-1"></a><span class="op">];</span></span>
+<span id="cb50-9"><a href="#cb50-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-10"><a href="#cb50-10" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>AuditEvent item <span class="kw">in</span> events<span class="op">)</span></span>
+<span id="cb50-11"><a href="#cb50-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb50-12"><a href="#cb50-12" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{item.RiskScore(),3} | {item}&quot;</span><span class="op">);</span></span>
+<span id="cb50-13"><a href="#cb50-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb50-14"><a href="#cb50-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-15"><a href="#cb50-15" aria-hidden="true" tabindex="-1"></a>Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">();</span></span>
+<span id="cb50-16"><a href="#cb50-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-17"><a href="#cb50-17" aria-hidden="true" tabindex="-1"></a>events<span class="op">.</span><span class="fu">Sort</span><span class="op">((</span>left<span class="op">,</span> right<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb50-18"><a href="#cb50-18" aria-hidden="true" tabindex="-1"></a>    left<span class="op">.</span><span class="fu">RiskScore</span><span class="op">().</span><span class="fu">CompareTo</span><span class="op">(</span>right<span class="op">.</span><span class="fu">RiskScore</span><span class="op">()));</span></span>
+<span id="cb50-19"><a href="#cb50-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb50-20"><a href="#cb50-20" aria-hidden="true" tabindex="-1"></a><span class="kw">foreach</span> <span class="op">(</span>AuditEvent item <span class="kw">in</span> events<span class="op">)</span></span>
+<span id="cb50-21"><a href="#cb50-21" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb50-22"><a href="#cb50-22" aria-hidden="true" tabindex="-1"></a>    Console<span class="op">.</span><span class="fu">WriteLine</span><span class="op">(</span>$<span class="st">&quot;{item.RiskScore(),3} | {item.Describe()}&quot;</span><span class="op">);</span></span>
+<span id="cb50-23"><a href="#cb50-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>Добавьте в конец <code>AuditEventTests.cs</code> класс для отчёта:</p>
+<div class="sourceCode" id="cb51"><pre class="sourceCode csharp"><code class="sourceCode cs"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">class</span> ReportTests</span>
+<span id="cb51-2"><a href="#cb51-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb51-3"><a href="#cb51-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>Fact<span class="op">]</span></span>
+<span id="cb51-4"><a href="#cb51-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">public</span> <span class="dt">void</span> <span class="fu">Sort_UporyadochivaetPoRiskScore</span><span class="op">()</span></span>
+<span id="cb51-5"><a href="#cb51-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb51-6"><a href="#cb51-6" aria-hidden="true" tabindex="-1"></a>        List<span class="op">&lt;</span>AuditEvent<span class="op">&gt;</span> events <span class="op">=</span></span>
+<span id="cb51-7"><a href="#cb51-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">[</span></span>
+<span id="cb51-8"><a href="#cb51-8" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">CriticalLoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">9</span><span class="op">,</span> <span class="st">&quot;admin&quot;</span><span class="op">),</span></span>
+<span id="cb51-9"><a href="#cb51-9" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">FileAccessEvent</span><span class="op">(</span><span class="st">&quot;files-02&quot;</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="st">&quot;/etc/passwd&quot;</span><span class="op">),</span></span>
+<span id="cb51-10"><a href="#cb51-10" aria-hidden="true" tabindex="-1"></a>            <span class="kw">new</span> <span class="fu">LoginEvent</span><span class="op">(</span><span class="st">&quot;server-01&quot;</span><span class="op">,</span> <span class="dv">4</span><span class="op">,</span> <span class="st">&quot;ivanov&quot;</span><span class="op">),</span></span>
+<span id="cb51-11"><a href="#cb51-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">];</span></span>
+<span id="cb51-12"><a href="#cb51-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-13"><a href="#cb51-13" aria-hidden="true" tabindex="-1"></a>        events<span class="op">.</span><span class="fu">Sort</span><span class="op">((</span>left<span class="op">,</span> right<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb51-14"><a href="#cb51-14" aria-hidden="true" tabindex="-1"></a>            left<span class="op">.</span><span class="fu">RiskScore</span><span class="op">().</span><span class="fu">CompareTo</span><span class="op">(</span>right<span class="op">.</span><span class="fu">RiskScore</span><span class="op">()));</span></span>
+<span id="cb51-15"><a href="#cb51-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-16"><a href="#cb51-16" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span><span class="op">[]</span> risks <span class="op">=</span> events<span class="op">.</span><span class="fu">Select</span><span class="op">(</span>item <span class="op">=&gt;</span> item<span class="op">.</span><span class="fu">RiskScore</span><span class="op">()).</span><span class="fu">ToArray</span><span class="op">();</span></span>
+<span id="cb51-17"><a href="#cb51-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-18"><a href="#cb51-18" aria-hidden="true" tabindex="-1"></a>        Assert<span class="op">.</span><span class="fu">Equal</span><span class="op">(</span><span class="kw">new</span><span class="op">[]</span> <span class="op">{</span> <span class="dv">8</span><span class="op">,</span> <span class="dv">10</span><span class="op">,</span> <span class="dv">28</span> <span class="op">},</span> risks<span class="op">);</span></span>
+<span id="cb51-19"><a href="#cb51-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb51-20"><a href="#cb51-20" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><strong>Ожидаемый вывод.</strong> <code>dotnet run --project src/Practice04</code> печатает:</p>
+<pre class="text"><code>  8 | server-01: важность 4, вход ivanov (обычная)
+ 10 | files-02: важность 7, файл /etc/passwd (обычная)
+ 28 | [КРИТИЧНО] server-01: важность 9, вход admin (высокая)
+
+  8 | server-01: важность 4, вход ivanov (обычная)
+ 10 | files-02: важность 7, файл /etc/passwd (обычная)
+ 28 | [КРИТИЧНО] server-01: важность 9, вход admin (высокая)</code></pre>
+<p><code>dotnet test Practice04.slnx</code> показывает четырнадцать зелёных тестов:</p>
+<pre class="text"><code>Passed!  - Failed:     0, Passed:    14, Skipped:     0, Total:    14</code></pre>
+<p><strong>Проверка.</strong> Оба отчёта совпадают, риски идут по возрастанию, все 14 тестов зелёные.</p>
+<p><strong>Скриншот.</strong></p>
+<figure>
+<img src="assets/screenshots/2-p4/step-08-testy.png" alt="Итоговый прогон четырнадцати тестов" />
+<figcaption aria-hidden="true">Итоговый прогон четырнадцати тестов</figcaption>
+</figure>
+<p><em>Рисунок 3. <code>dotnet test Practice04.slnx</code>: четырнадцать тестов зелёные.</em></p>
+<p><strong>Если пошло не так.</strong> Если первый отчёт печатает имя типа, <code>ToString</code> не переопределён. Если сортировка не меняет порядок, компаратор сравнивает не <code>RiskScore</code>. Если тест сортировки падает на длине массива, в список добавлено другое число событий.</p>
+<h2 id="варианты-заданий">Варианты заданий</h2>
+<p>Общий контракт для всех бригад: классы <code>AuditEvent</code>, <code>LoginEvent</code>, <code>FileAccessEvent</code>, <code>CriticalLoginEvent</code> и их сигнатуры не меняются, все 14 тестов остаются зелёными. Бригада получает три значения важности и свой контекст.</p>
+<p>Создайте в <code>Program.cs</code> три события с важностями из таблицы: <code>LoginEvent</code> с первой, <code>FileAccessEvent</code> со второй, <code>CriticalLoginEvent</code> с третьей. Риск считается так: у входа <code>2 × важность</code>, у доступа к файлу <code>важность + 3</code>, у критического входа <code>2 × важность + 10</code>. Приёмочный критерий записан тремя рисками по возрастанию и их суммой: вставьте свои значения, запустите <code>dotnet run</code> и сверьте числа.</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>№</th>
+<th>Данные: важность входа / файла / критического входа</th>
+<th>Приёмочный критерий: риски, сумма</th>
+<th>Контекст</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>4 / 7 / 9</td>
+<td>8, 10, 28; сумма 46</td>
+<td>Сервер базы данных</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>6 / 5 / 8</td>
+<td>8, 12, 26; сумма 46</td>
+<td>Журнал приложений</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>3 / 9 / 7</td>
+<td>6, 12, 24; сумма 42</td>
+<td>Долгое хранение</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>5 / 4 / 9</td>
+<td>7, 10, 28; сумма 45</td>
+<td>Веб-узел</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td>2 / 8 / 6</td>
+<td>4, 11, 22; сумма 37</td>
+<td>Сетевой роутер</td>
+</tr>
+<tr class="even">
+<td>6</td>
+<td>7 / 6 / 8</td>
+<td>9, 14, 26; сумма 49</td>
+<td>Почтовый сервер</td>
+</tr>
+<tr class="odd">
+<td>7</td>
+<td>4 / 10 / 7</td>
+<td>8, 13, 24; сумма 45</td>
+<td>Файловый сервер</td>
+</tr>
+<tr class="even">
+<td>8</td>
+<td>6 / 3 / 9</td>
+<td>6, 12, 28; сумма 46</td>
+<td>Критичная база</td>
+</tr>
+<tr class="odd">
+<td>9</td>
+<td>5 / 8 / 6</td>
+<td>10, 11, 22; сумма 43</td>
+<td>Сервер логов</td>
+</tr>
+<tr class="even">
+<td>10</td>
+<td>3 / 6 / 8</td>
+<td>6, 9, 26; сумма 41</td>
+<td>Витрина образов</td>
+</tr>
+<tr class="odd">
+<td>11</td>
+<td>7 / 9 / 5</td>
+<td>12, 14, 20; сумма 46</td>
+<td>Гипервизор</td>
+</tr>
+<tr class="even">
+<td>12</td>
+<td>2 / 7 / 9</td>
+<td>4, 10, 28; сумма 42</td>
+<td>Домашний NAS</td>
+</tr>
+<tr class="odd">
+<td>13</td>
+<td>5 / 5 / 7</td>
+<td>8, 10, 24; сумма 42</td>
+<td>Бухгалтерия</td>
+</tr>
+<tr class="even">
+<td>14</td>
+<td>6 / 8 / 6</td>
+<td>11, 12, 22; сумма 45</td>
+<td>Рабочая станция</td>
+</tr>
+<tr class="odd">
+<td>15</td>
+<td>8 / 10 / 9</td>
+<td>13, 16, 28; сумма 57</td>
+<td>Хранилище дата-центра</td>
+</tr>
+</tbody>
+</table>
+<h2 id="критерии-оценки">Критерии оценки</h2>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Критерий</th>
+<th>Баллы</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Сборка решения без ошибок и предупреждений</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Все 14 тестов зелёные</td>
+<td>20</td>
+</tr>
+<tr class="odd">
+<td>Базовый класс <code>AuditEvent</code> с конструктором и виртуальным <code>Describe</code></td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>LoginEvent</code> вызывает <code>base(...)</code> и переопределяет <code>Describe</code> с <code>base.Describe()</code></td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td><code>AuditEvent</code> абстрактный, <code>RiskScore</code> абстрактный и реализован наследниками</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td>Полиморфный список <code>List&lt;AuditEvent&gt;</code> выводит разные реализации через базовую ссылку</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td><code>protected</code>-член закрыт снаружи, <code>sealed override</code> запрещает дальнейшее переопределение</td>
+<td>10</td>
+</tr>
+<tr class="even">
+<td><code>ToString</code> вызывает <code>Describe</code>, проверено, какой метод срабатывает</td>
+<td>10</td>
+</tr>
+<tr class="odd">
+<td>Вариант бригады выполнен и проверен по критерию</td>
+<td>5</td>
+</tr>
+<tr class="even">
+<td>Контрольные вопросы отвечены, отчёт сдан</td>
+<td>5</td>
+</tr>
+</tbody>
+</table>
+<h2 id="контрольные-вопросы">Контрольные вопросы</h2>
+<ol type="1">
+<li>Что делает <code>: base(source, severity)</code> и почему производный класс без него не компилируется?</li>
+<li>Чем виртуальный метод отличается от обычного и что среда выполнения решает при вызове?</li>
+<li>Зачем в переопределении вызывать <code>base.Describe()</code>?</li>
+<li>Почему нельзя создать объект абстрактного класса и что обязывает сделать абстрактный метод?</li>
+<li>Что даёт <code>protected</code> и чем он отличается от <code>private</code> и <code>public</code>?</li>
+<li>Зачем нужен <code>sealed override</code> и какую ошибку получит наследник, который попробует переопределить метод ещё раз?</li>
+<li>Почему <code>Console.WriteLine(item)</code> печатает результат самого производного <code>Describe</code>, хотя <code>ToString</code> объявлен в базовом классе?</li>
+</ol>
+<p><strong>Ответы.</strong></p>
+<ol type="1">
+<li>Вызов передаёт аргументы конструктору базового класса, и тот инициализирует свои поля до начала работы наследника. Без вызова компилятор ищет конструктор базового класса без параметров; если его нет, выдаёт <code>CS7036</code>.</li>
+<li>Обычный метод выбирается по типу ссылки, виртуальный — по фактическому типу объекта. При вызове среда выполняет поиск реализации в таблице виртуальных методов.</li>
+<li><code>base.Describe()</code> выполняет версию предка и возвращает готовую базовую часть строки. Наследник дописывает свои данные, не копируя формат.</li>
+<li>Абстрактный класс описывает неполный тип, и компилятор запрещает <code>new</code> через <code>CS0144</code>. Абстрактный метод обязывает каждый конкретный наследник дать реализацию, иначе наследник тоже должен быть абстрактным.</li>
+<li><code>protected</code> открывает член самому классу, его наследникам и коду внутри них. <code>private</code> закрывает от наследников, <code>public</code> открывает всем.</li>
+<li><code>sealed override</code> завершает цепочку переопределений, чтобы поведение нельзя было изменить неосознанно. Попытка переопределить метод ещё раз даёт <code>CS0239</code>.</li>
+<li><code>ToString</code> переопределён в <code>AuditEvent</code> и вызывает <code>Describe</code>. <code>Describe</code> виртуальный, поэтому вызов из <code>ToString</code> попадает в самую производную реализацию, даже если <code>ToString</code> один на всю иерархию.</li>
+</ol>
+<h2 id="требования-к-репозиторию">Требования к репозиторию</h2>
+<ul>
+<li>Решение лежит в папке <code>practice-04</code> и содержит <code>Practice04.slnx</code>, проект приложения и проект тестов.</li>
+<li>Коммитятся только исходники (<code>*.cs</code>, <code>*.csproj</code>, <code>*.slnx</code>). Папки <code>bin/</code> и <code>obj/</code> не коммитятся.</li>
+<li><code>dotnet test Practice04.slnx</code> проходит без ошибок.</li>
+<li>В коде нет закомментированных блоков и заглушек.</li>
+</ul>
+<h2 id="материалы">Материалы</h2>
+<ul>
+<li>Лекция «Объектно-ориентированное программирование»: <code>course/chapter-02/lecture-03.md</code>.</li>
+<li>Эталонное решение: <code>solutions/practice-04/</code>.</li>
+<li>Наследование в C#: https://learn.microsoft.com/ru-ru/dotnet/csharp/fundamentals/object-oriented/inheritance</li>
+<li>Виртуальные методы и переопределение: https://learn.microsoft.com/ru-ru/dotnet/csharp/language-reference/keywords/override</li>
+<li>Абстрактные классы и члены: https://learn.microsoft.com/ru-ru/dotnet/csharp/language-reference/keywords/abstract</li>
+</ul>
+
+</main>
+<footer class="site">
+  Собрано из Markdown скриптом <code>scripts/build_site.py</code>.
+  Группа ИБ-243, 2026/2027 учебный год.
+</footer>
+
+</body>
+</html>
