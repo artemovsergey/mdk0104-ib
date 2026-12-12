@@ -1229,4 +1229,4 @@ FilePermissionCheck files = new("<права>");
 - Интерфейсы в C#: https://learn.microsoft.com/ru-ru/dotnet/csharp/fundamentals/types/interfaces
 - Абстрактные классы и члены: https://learn.microsoft.com/ru-ru/dotnet/csharp/language-reference/keywords/abstract
 - Явная реализация интерфейса: https://learn.microsoft.com/ru-ru/dotnet/csharp/programming-guide/interfaces/explicit-interface-implementation
-- Методы по умолчанию в интерфейсах: https://learn.microsoft.com/ru-ru/dotnet/csharp/whats-new/tutorials/default-interface-methods
+- Методы по умолчанию в интерфейсах: https://learn.microsoft.com/ru-ru/dotnet/csharp/advanced-topics/interface-implementation/default-interface-methods-versions

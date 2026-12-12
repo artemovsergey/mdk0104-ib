@@ -1130,5 +1130,5 @@ dotnet test solutions/practice-12/Practice12.slnx \
   фильтрация, сортировка, пагинация.
 - <https://learn.microsoft.com/aspnet/core/test/integration-tests> -
   интеграционные тесты с `WebApplicationFactory`.
-- <https://learn.microsoft.com/aspnet/core/fundamentals/openapi/> -
+- <https://learn.microsoft.com/aspnet/core/fundamentals/openapi/aspnetcore-openapi> -
   OpenAPI в ASP.NET Core.

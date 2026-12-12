@@ -1229,5 +1229,5 @@ dotnet test solutions/practice-11/Practice11.slnx \
 - <https://learn.microsoft.com/ef/core/> - документация EF Core.
 - <https://learn.microsoft.com/aspnet/core/test/integration-tests> -
   интеграционные тесты с `WebApplicationFactory`.
-- <https://learn.microsoft.com/aspnet/core/fundamentals/openapi/> -
+- <https://learn.microsoft.com/aspnet/core/fundamentals/openapi/aspnetcore-openapi> -
   OpenAPI в ASP.NET Core.
