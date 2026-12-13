@@ -65,7 +65,8 @@ STATES = (
     "ready",
 )
 # Статусы, при которых материал нельзя считать готовым (для `audit`).
-BLOCKING_STATES = ("unverified", "rejected", "stale", "awaiting-student")
+# `draft` блокирует: материал уже написан, но проверки ещё не было.
+BLOCKING_STATES = ("draft", "unverified", "rejected", "stale", "awaiting-student")
 PRACTICE_KINDS = ("practice", "selfwork", "lab")
 OK_VERDICTS = ("да", "ok", "yes", "прошёл", "прошла")
 # Проверяющий — независимая роль. Отчёт исполнителя («закрыл свои же находки»)
@@ -566,6 +567,9 @@ def audit(strict: bool = True) -> int:
     plan = load("plan.yml")
     sections = plan.get("sections") or []
     if not sections:
+        if strict:
+            print("ERROR: plan.yml пуст — строгому аудиту нечего проверять")
+            return 1
         print("SKIP: plan.yml пуст — аудит нечего проверять")
         return 0
 

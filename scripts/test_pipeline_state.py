@@ -241,6 +241,19 @@ class PipelineStateTest(unittest.TestCase):
         soft = self.repo.run("audit", "--no-strict")
         self.assertEqual(soft.returncode, 0)
 
+    def test_audit_strict_fails_on_draft(self) -> None:
+        strict = self.repo.run("audit")
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn("draft", strict.stdout)
+        soft = self.repo.run("audit", "--no-strict")
+        self.assertEqual(soft.returncode, 0)
+
+    def test_audit_strict_fails_without_plan(self) -> None:
+        (self.repo.root / "plan.yml").unlink()
+        strict = self.repo.run("audit")
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn("plan.yml пуст", strict.stdout)
+
     def test_next_points_to_unfinished_lesson(self) -> None:
         result = self.repo.run("next")
         self.assertIn("1-l1", result.stdout)
