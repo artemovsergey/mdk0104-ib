@@ -1,3 +1,14 @@
+---
+object: syllabus/rp.md
+object_id: rp
+verdict: да
+rubric: rp-ktp@1
+object_sha: sha256:f2fe0bee6754f9e3dc6c7c8f06e7450fa377fc074f3e76f117e55b73bc8b9e30
+reviewed_at: 2026-12-07
+reviewer: course-architect-agent
+return_to: none
+---
+
 # РП ПМ.01 — проверка и решения
 
 **Объект:** рабочая программа профессионального модуля ПМ.01 «Разработка модулей

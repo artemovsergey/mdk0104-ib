@@ -5,10 +5,11 @@ __pycache__/
 .pytest_cache/
 *.pyc
 *.egg-info/
-solutions/**/bin/
-solutions/**/obj/
+bin/
+obj/
 node_modules/
 presentations/*/dist/
+presentations/*/course.pdf
 presentations/built/*/index.html
 presentations/built/*/course.pdf
 docs/pipeline-run.json

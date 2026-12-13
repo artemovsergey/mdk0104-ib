@@ -256,23 +256,33 @@ def copy_solutions() -> int:
     return copied
 
 
-def copy_built_presentations() -> int:
-    """Кладёт собранные презентации рядом с сайтом.
+BUILT_SKIP = {"index.html", "course.pdf"}
 
-    Собранные доски Excalidraw копируются рядом с сайтом.
+
+def copy_built_presentations() -> int:
+    """Кладёт собранные доски Excalidraw рядом с сайтом.
+
+    Страница и PDF презентации не переносятся: источник презентации —
+    Markdown, а `index.html` и `course.pdf` в `presentations/built/`
+    игнорируются git и в свежем клоне отсутствуют.
     """
     source = ROOT / "presentations" / "built"
     if not source.exists():
         return 0
     copied = 0
     for deck in sorted(path for path in source.iterdir() if path.is_dir()):
-        if not any(deck.iterdir()):
+        files = [item for item in deck.rglob("*")
+                 if item.is_file() and item.name not in BUILT_SKIP]
+        if not files:
             continue
         target = SITE / "presentations" / deck.name
         if target.exists():
             shutil.rmtree(target)
-        shutil.copytree(deck, target)
-        copied += len(list(target.rglob("*")))
+        for item in files:
+            dst = target / item.relative_to(deck)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, dst)
+            copied += 1
     return copied
 
 
@@ -371,9 +381,7 @@ def index_page(plan: dict, meta: dict) -> str:
                 links.append(f'<a href="chapter-01/{Path(file).stem}.html">конспект</a>')
                 built = ROOT / "presentations" / "built" / lid
                 deck = str(lesson.get("presentation") or "")
-                if (built / "course.pdf").exists():
-                    links.append(f'<a href="presentations/{lid}/course.pdf">презентация</a>')
-                elif deck and (ROOT / deck).exists():
+                if deck and (ROOT / deck).exists():
                     links.append(
                         f'<a href="chapter-01/{Path(deck).stem}.html">презентация</a>'
                     )

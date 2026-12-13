@@ -1,3 +1,14 @@
+---
+object: syllabus/ktp.md
+object_id: ktp
+verdict: да
+rubric: rp-ktp@1
+object_sha: sha256:664da5561741edacff9822194b6a8627eab7a0222af5adcc41aa06e080778664
+reviewed_at: 2026-12-08
+reviewer: course-architect-agent
+return_to: none
+---
+
 # КТП МДК 01.04 — проверка и решения
 
 **Объект:** календарно-тематический план МДК 01.04 «Системное программирование»

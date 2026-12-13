@@ -131,6 +131,28 @@ documents:
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stdout)
 
+    def init_git(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)],
+                       check=True, capture_output=True)
+
+    def test_tracked_bin_obj_fails(self) -> None:
+        self.init_git()
+        write(self.root / "solutions" / "demo" / "bin" / "Demo.dll", "x")
+        subprocess.run(
+            ["git", "-C", str(self.root), "add", "-f", "solutions/demo/bin/Demo.dll"],
+            check=True, capture_output=True,
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("bin/obj", result.stdout)
+
+    def test_untracked_bin_obj_passes(self) -> None:
+        self.init_git()
+        write(self.root / "solutions" / "demo" / "bin" / "Demo.dll", "x")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("bin/obj", result.stdout)
+
     def test_dist_is_error_when_fresh(self) -> None:
         (self.root / "dist").mkdir()
         result = self.run_gate()

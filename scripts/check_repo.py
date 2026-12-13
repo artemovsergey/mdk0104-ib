@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -67,6 +68,7 @@ SECRETS = re.compile(r"ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|"
                      r"sk-[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----")
 SECRET_SCAN_SKIP = ("node_modules", "dist", ".git", "__pycache__")
 NORMATIVE_SKIP = ("scripts", "node_modules", "dist", ".git")
+BUILD_OUTPUT = re.compile(r"(^|/)(bin|obj)/")
 
 ERRORS: list[str] = []
 WARNINGS: list[str] = []
@@ -127,6 +129,30 @@ def check_clean(fresh: bool) -> None:
             continue
         if SECRETS.search(text):
             error(f"похоже на секрет: {path.relative_to(ROOT)}")
+
+
+def check_tracked_build_outputs() -> None:
+    """bin/ и obj/ в индексе git: собранные бинарники не хранятся в репозитории.
+
+    Проверяется индекс, а не диск: после `dotnet build` каталоги bin/obj
+    законно лежат в рабочей копии и игнорируются `.gitignore`.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "-z"],
+            capture_output=True, text=True,
+        )
+    except OSError:
+        return
+    if result.returncode != 0:  # не git-репозиторий
+        return
+    tracked = [rel for rel in result.stdout.split("\0")
+               if rel and BUILD_OUTPUT.search(rel)]
+    if tracked:
+        examples = ", ".join(tracked[:3])
+        more = f" и ещё {len(tracked) - 3}" if len(tracked) > 3 else ""
+        error(f"в git отслеживаются артефакты сборки bin/obj: {len(tracked)} файл(ов) "
+              f"({examples}{more}) — снять с индекса: git rm -r --cached")
 
 
 def as_int(value, field: str) -> int:
@@ -224,6 +250,7 @@ def main() -> int:
     fresh = not (load_yaml("plan.yml").get("sections") or [])
     check_structure()
     check_clean(fresh)
+    check_tracked_build_outputs()
     check_metadata()
     check_normative()
 
