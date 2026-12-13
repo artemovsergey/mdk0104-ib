@@ -12,7 +12,7 @@
 
 # Раздел 1. Основы C# и .NET
 
-- [Лекция 1. Основы C# и .NET, типы данных](course/chapter-01/lecture-01.md) · [презентация](presentations/built/1-l1/course.pdf)
+- [Лекция 1. Основы C# и .NET, типы данных](course/chapter-01/lecture-01.md) · [презентация](course/chapter-01/presentation-01.md)
 - [Практика 1. Работа с типами данных и преобразованиями](course/chapter-01/practice-01.md)
 - [Лекция 2. Условные выражения, циклы и структуры данных](course/chapter-01/lecture-02.md) · [презентация](course/chapter-01/presentation-02.md)
 - [Практика 2. Управление потоком выполнения](course/chapter-01/practice-02.md)
