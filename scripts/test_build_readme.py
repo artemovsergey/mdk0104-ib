@@ -70,28 +70,10 @@ class ReadmeModelsTest(unittest.TestCase):
         meta = self.module.course_meta(COURSE)
         return self.module.readme_text(PLAN, meta)
 
-    def test_models_line_uses_registry_roles_and_primary(self) -> None:
-        path = self.root / ".opencode" / "agents" / "models.yml"
-        path.parent.mkdir(parents=True)
-        path.write_text(yaml.safe_dump(MODELS, allow_unicode=True, sort_keys=False),
-                        encoding="utf-8")
+    def test_readme_has_no_agent_models(self) -> None:
         text = self.render()
-        self.assertIn(
-            "- Модели агентов: архитектор начального контура — "
-            "`opencode-go/deepseek-v4-pro`; контент — "
-            "`opencode-go/deepseek-v4.1-flash`; методист и слепой студент — "
-            "`opencode-go/kimi-k3.1-pro`",
-            text,
-        )
-        self.assertNotIn("Все агенты пайплайна", text)
-
-    def test_missing_registry_points_to_the_file(self) -> None:
-        text = self.render()
-        self.assertIn(
-            "- Модели агентов: [`.opencode/agents/models.yml`]"
-            "(.opencode/agents/models.yml)",
-            text,
-        )
+        self.assertNotIn("Модели агентов", text)
+        self.assertNotIn("models.yml", text)
 
 
 if __name__ == "__main__":

@@ -50,4 +50,3 @@
 # Дополнительно
 
 - [Как устроен курс и пайплайн](docs/pipeline.md)
-- Модели агентов: архитектор начального контура — `opencode-go/deepseek-v4-pro`; контент — `opencode-go/deepseek-v4.1-flash`; методист и слепой студент — `opencode-go/kimi-k3.1-pro`
