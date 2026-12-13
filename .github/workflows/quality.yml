@@ -29,8 +29,14 @@ jobs:
           python scripts/test_check_agents.py
           python scripts/test_build_plan.py
           python scripts/test_build_readme.py
+          python scripts/test_check_reviews_coverage.py
+          python scripts/test_check_secrets.py
       - name: Agents follow model registry
         run: python scripts/check_agents.py
+      # Токены и ключи проверяются по отслеживаемым файлам, а не по всему
+      # рабочему каталогу: сборочный мусор и локальные .env в проверку не входят.
+      - name: No secrets in tracked files
+        run: python scripts/check_secrets.py
       # Один стандарт — одно место: копия рубрики в агенте или разошедшийся
       # конфиг ловятся здесь, а не на четвёртой неделе работы.
       - name: Rules stay single-sourced
@@ -52,13 +58,41 @@ jobs:
             python scripts/pipeline.py status
             # Мягкий режим: список непроверенных материалов виден, но сборка не
             # падает, пока преподаватель не перепроверил их методистом.
-            # Строгий аудит (`pipeline.py audit`) — ворота перед публикацией.
+            # Строгий аудит (`pipeline.py audit`) стоит воротами в публикации
+            # (job publication) и в pages.yml: здесь он только предупреждает.
             python scripts/pipeline.py audit --no-strict
+            # У каждого занятия и утверждённого объекта есть свежий отчёт:
+            # статус проверки привязан к версии текста, а не к слову «проверено».
+            python scripts/check_reviews_coverage.py
             python scripts/check_materials.py .
             python scripts/build_readme.py --check
+            python scripts/build_readme.py --check-links
           else
             echo "plan.yml пуст — проверка курса пропущена"
           fi
+      # Статус сохраняется артефактом: по нему видно, что именно проверили
+      # ворота, без повторного запуска пайплайна.
+      - name: Save pipeline status
+        if: always()
+        run: |
+          mkdir -p artifacts
+          if python - <<'PY'
+          import sys, yaml
+          from pathlib import Path
+          p = Path("plan.yml")
+          data = yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else {}
+          sys.exit(0 if (data or {}).get("sections") else 1)
+          PY
+          then
+            python scripts/pipeline.py status --json > artifacts/pipeline-status.json
+          else
+            echo '[]' > artifacts/pipeline-status.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipeline-status
+          path: artifacts/pipeline-status.json
 
   practice-tests:
     runs-on: ubuntu-latest
@@ -70,6 +104,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      # Проекты целятся в net10.0, global.json фиксирует SDK 10 с rollForward:
+      # другой major не должен молча собрать курс.
+      - name: Check .NET SDK major
+        run: |
+          version=$(dotnet --version)
+          echo ".NET SDK: $version"
+          if [ "${version%%.*}" != "10" ]; then
+            echo "::error::Нужен .NET SDK 10 (target net10.0), установлен $version"
+            exit 1
+          fi
       # Стек курса разный (C#, JS/TS), поэтому ветка выбирается по эталону,
       # а не задаётся в шаблоне.
       - name: Test reference solutions

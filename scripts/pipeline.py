@@ -562,20 +562,33 @@ def status(as_json: bool = False) -> int:
     return 0
 
 
-def audit(strict: bool = True) -> int:
-    """Строгий статус: падает, если материал нельзя считать проверенным."""
+def audit(strict: bool = True, as_json: bool = False) -> int:
+    """Строгий статус: падает, если материал нельзя считать проверенным.
+
+    `--json` печатает только список блокирующих объектов, чтобы CI мог
+    сохранить его артефактом и разобрать машинно. Человекочитаемый вывод
+    без `--json` не меняется.
+    """
     plan = load("plan.yml")
     sections = plan.get("sections") or []
     if not sections:
         if strict:
-            print("ERROR: plan.yml пуст — строгому аудиту нечего проверять")
+            if as_json:
+                print("[]")
+                print(
+                    "ERROR: plan.yml пуст — строгому аудиту нечего проверять",
+                    file=sys.stderr,
+                )
+            else:
+                print("ERROR: plan.yml пуст — строгому аудиту нечего проверять")
             return 1
-        print("SKIP: plan.yml пуст — аудит нечего проверять")
+        print("[]" if as_json else "SKIP: plan.yml пуст — аудит нечего проверять")
         return 0
 
     umk = ROOT / "dist" / "umk" / "umk.md"
     umk_text = umk.read_text(encoding="utf-8", errors="ignore") if umk.exists() else ""
     problems: list[str] = []
+    blocked: list[dict[str, Any]] = []
     for _section, lesson in iter_lessons(plan):
         lid = str(lesson.get("id", ""))
         file = str(lesson.get("file", "") or "")
@@ -585,6 +598,27 @@ def audit(strict: bool = True) -> int:
         state, reason = lesson_state(lid, file, kind, planned, exists, umk_text)
         if state in BLOCKING_STATES:
             problems.append(f"{lid}: {state} — {reason}")
+            material = ROOT / file if file else None
+            blocked.append({
+                "id": lid,
+                "object": file,
+                "state": state,
+                "reason": reason,
+                "sha": file_sha(material) if material and material.exists() else None,
+            })
+
+    if as_json:
+        print(json.dumps(blocked, ensure_ascii=False, indent=2))
+        if blocked and strict:
+            print(f"Аудит: проблем {len(blocked)}", file=sys.stderr)
+            return 1
+        if blocked:
+            print(
+                f"Аудит (мягкий режим): проблем {len(blocked)} — CI не блокируется, "
+                f"пока материалы не перепроверены",
+                file=sys.stderr,
+            )
+        return 0
 
     for item in problems:
         print(f"ERROR: {item}")
@@ -2588,7 +2622,7 @@ def main() -> int:
         "check|status|audit|next|run|state|sha|approve [опции]\n"
         "  next [--apply]\n"
         "  status [--json]\n"
-        "  audit [--no-strict]\n"
+        "  audit [--no-strict] [--json]\n"
         "  state [--json]\n"
         "  sha <файл>\n"
         "  approve <rp|ktp|plan> --by \"ФИО\"\n"
@@ -2626,7 +2660,7 @@ def main() -> int:
     if command == "state":
         return state_command(as_json="--json" in opts)
     if command == "audit":
-        return audit(strict="--no-strict" not in opts)
+        return audit(strict="--no-strict" not in opts, as_json="--json" in opts)
     if command == "next":
         return next_step(run_gates="--apply" in opts)
     if command == "run":

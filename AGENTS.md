@@ -169,7 +169,9 @@ course-<slug>/
 | Нормативная база и срок сверки | `python3 scripts/preflight.py` |
 | План и связность занятий | `python3 scripts/pipeline.py check` |
 | Статусы занятий | `python3 scripts/pipeline.py status` (`--json` для машин) |
-| Строгий аудит статусов | `python3 scripts/pipeline.py audit` (`--no-strict` — мягкий режим) |
+| Строгий аудит статусов | `python3 scripts/pipeline.py audit` (`--no-strict` — мягкий режим, `--json` — машинный список блокирующих) |
+| Покрытие отчётами | `python3 scripts/check_reviews_coverage.py` |
+| Секреты в отслеживаемых файлах | `python3 scripts/check_secrets.py` |
 | Что делать дальше | `python3 scripts/pipeline.py next` (`--apply` — с прогоном ворот) |
 | Цикл до готовности | `python3 scripts/pipeline.py run --yes` (`--once`, `--stage`, `--lesson`, `--dry-run`) |
 | Утвердить РП, КТП или план | `python3 scripts/pipeline.py approve <rp\|ktp\|plan> --by "ФИО"` |
@@ -180,9 +182,10 @@ course-<slug>/
 | Вёрстка PPTX | `python3 scripts/check_presentation_layout.py dist/presentations` |
 | Единство правил | `python3 scripts/check_docs_drift.py` (`--global` — сверка с `~/.config/opencode`) |
 | Ссылки | `python3 scripts/check_links.py` |
+| Локальные ссылки README | `python3 scripts/build_readme.py --check-links` |
 | Сборка УМК | `python3 scripts/build_umk.py` |
 | Сайт и PDF | `python3 scripts/build_site.py --no-pdf` |
-| Тесты ворот | `python3 scripts/test_pipeline_state.py`, `python3 scripts/test_docs_drift.py`, `python3 scripts/test_check_materials.py`, `python3 scripts/test_check_repo.py`, `python3 scripts/test_preflight.py`, `python3 scripts/test_exec_examples.py` |
+| Тесты ворот | `python3 scripts/test_pipeline_state.py`, `python3 scripts/test_check_reviews_coverage.py`, `python3 scripts/test_check_secrets.py`, `python3 scripts/test_build_readme.py`, `python3 scripts/test_docs_drift.py`, `python3 scripts/test_check_materials.py`, `python3 scripts/test_check_repo.py`, `python3 scripts/test_preflight.py`, `python3 scripts/test_exec_examples.py` |
 
 Модель ни одна из команд не запускает: содержание пишут агенты, проверяют
 скрипты. Это разделение — не бюрократия, а то, что делает проверку

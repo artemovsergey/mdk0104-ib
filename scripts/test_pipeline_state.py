@@ -254,6 +254,47 @@ class PipelineStateTest(unittest.TestCase):
         self.assertEqual(strict.returncode, 1)
         self.assertIn("plan.yml пуст", strict.stdout)
 
+    def test_audit_json_lists_blocking_draft(self) -> None:
+        result = self.repo.run("audit", "--json")
+        self.assertEqual(result.returncode, 1)
+        blocked = json.loads(result.stdout)
+        self.assertEqual(len(blocked), 2)
+        draft = {item["id"]: item for item in blocked}["1-l1"]
+        self.assertEqual(draft["object"], "course/chapter-01/lecture-01.md")
+        self.assertEqual(draft["state"], "draft")
+        self.assertTrue(draft["reason"])
+        self.assertEqual(draft["sha"], sha(LESSON))
+
+    def test_audit_json_without_plan_is_valid(self) -> None:
+        (self.repo.root / "plan.yml").unlink()
+        result = self.repo.run("audit", "--json")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout), [])
+        self.assertIn("plan.yml пуст", result.stderr)
+
+    def test_audit_json_is_empty_when_everything_reviewed(self) -> None:
+        self.repo.write(
+            "docs/lecture-01-review.md",
+            report("да", "course/chapter-01/lecture-01.md", sha(LESSON)),
+        )
+        self.repo.write(
+            "docs/practice-01-review.md",
+            report("да", "course/chapter-01/practice-01.md", sha(PRACTICE)),
+        )
+        self.repo.write(
+            "docs/student-run-1-p1.md",
+            "---\nobject: course/chapter-01/practice-01.md\nverdict: да\n"
+            f"object_sha: {sha(PRACTICE)}\nreviewer: methodist-agent\n---\n",
+        )
+        result = self.repo.run("audit", "--json")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout), [])
+
+    def test_audit_json_soft_mode_still_exits_zero(self) -> None:
+        result = self.repo.run("audit", "--no-strict", "--json")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(json.loads(result.stdout)), 2)
+
     def test_next_points_to_unfinished_lesson(self) -> None:
         result = self.repo.run("next")
         self.assertIn("1-l1", result.stdout)

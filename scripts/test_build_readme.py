@@ -75,6 +75,30 @@ class ReadmeModelsTest(unittest.TestCase):
         self.assertNotIn("Модели агентов", text)
         self.assertNotIn("models.yml", text)
 
+    def test_existing_local_link_passes(self) -> None:
+        target = self.root / "course" / "chapter-01" / "lecture-01.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("текст", encoding="utf-8")
+        missing, total = self.module.check_links(
+            "[лекция](course/chapter-01/lecture-01.md)"
+        )
+        self.assertEqual(missing, [])
+        self.assertEqual(total, 1)
+
+    def test_missing_local_link_is_reported(self) -> None:
+        missing, total = self.module.check_links(
+            "[лекция](course/chapter-01/lecture-01.md)"
+        )
+        self.assertEqual(missing, ["course/chapter-01/lecture-01.md"])
+        self.assertEqual(total, 1)
+
+    def test_external_links_and_anchors_are_ignored(self) -> None:
+        missing, total = self.module.check_links(
+            "[сайт](https://example.org) [почта](mailto:a@b.ru) [раздел](#раздел)"
+        )
+        self.assertEqual(missing, [])
+        self.assertEqual(total, 0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

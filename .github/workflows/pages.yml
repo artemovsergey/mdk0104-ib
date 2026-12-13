@@ -48,6 +48,14 @@ jobs:
           if [ "$HAS" != "true" ]; then
             echo "plan.yml пуст — публиковать нечего; сборка сайта пропущена"
           fi
+      # Строгий аудит и покрытие проверок стоят перед сборкой сайта: публикация
+      # не должна выкладывать материал, который не проверен или устарел.
+      - name: Strict pipeline audit
+        if: steps.materials.outputs.has_materials == 'true'
+        run: python scripts/pipeline.py audit
+      - name: Check reviews coverage
+        if: steps.materials.outputs.has_materials == 'true'
+        run: python scripts/check_reviews_coverage.py
       - name: Build site
         if: steps.materials.outputs.has_materials == 'true'
         run: python scripts/build_site.py --no-pdf
@@ -75,6 +83,29 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      # Деплой считается успешным, только если страницы действительно
+      # отвечают 200: actions/deploy-pages не проверяет содержимое.
+      - name: Live pages respond
+        run: |
+          base="${{ steps.deployment.outputs.page_url }}"
+          base="${base%/}/"
+          failed=0
+          for page in "" "index.html" "documents/rp.pdf" "documents/umk.pdf"; do
+            url="${base}${page}"
+            code=""
+            for attempt in 1 2 3; do
+              code=$(curl -fsS -o /dev/null -w '%{http_code}' "$url" || true)
+              if [ "$code" = "200" ]; then
+                break
+              fi
+              sleep 5
+            done
+            echo "$url → ${code:-нет ответа}"
+            if [ "$code" != "200" ]; then
+              failed=1
+            fi
+          done
+          exit "$failed"
       - name: Deployment links
         run: |
           url="${{ steps.deployment.outputs.page_url }}"

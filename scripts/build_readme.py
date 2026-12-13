@@ -7,12 +7,14 @@ README — входная точка для студента: тестирова
 
 Запуск из корня репозитория предмета:
     python3 scripts/build_readme.py
-    python3 scripts/build_readme.py --check   # только сверить, не писать
+    python3 scripts/build_readme.py --check         # только сверить, не писать
+    python3 scripts/build_readme.py --check-links   # проверить локальные ссылки
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlencode
@@ -145,9 +147,37 @@ def readme_text(plan: dict, meta: dict) -> str:
     return "\n".join(lines)
 
 
+MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+
+
+def local_links(text: str) -> list[str]:
+    """Локальные цели Markdown-ссылок: внешние схемы и якоря не проверяются."""
+    links: list[str] = []
+    for target in MARKDOWN_LINK.findall(text):
+        target = target.strip()
+        if target.startswith(("http://", "https://", "mailto:", "tel:", "#")):
+            continue
+        target = target.split("#", 1)[0]
+        if target:
+            links.append(target)
+    return links
+
+
+def check_links(text: str) -> tuple[list[str], int]:
+    """Проверить, что локальные ссылки README ведут на существующие файлы."""
+    links = local_links(text)
+    missing = sorted({rel for rel in links if not (ROOT / rel).exists()})
+    return missing, len(links)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--check", action="store_true", help="не писать, только сверить")
+    ap.add_argument(
+        "--check-links",
+        action="store_true",
+        help="проверить локальные ссылки сгенерированного README",
+    )
     args = ap.parse_args()
 
     plan = load("plan.yml")
@@ -158,6 +188,14 @@ def main() -> int:
 
     text = readme_text(plan, meta)
     path = ROOT / "README.md"
+    if args.check_links:
+        missing, total = check_links(text)
+        if missing:
+            for rel in missing:
+                print(f"ERROR: битая локальная ссылка README: {rel}", file=sys.stderr)
+            return 1
+        print(f"Локальные ссылки README: проверено {total}, битых нет")
+        return 0
     if args.check:
         current = path.read_text(encoding="utf-8") if path.exists() else ""
         if current != text:

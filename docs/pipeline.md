@@ -146,6 +146,9 @@ GitHub) → официальный источник в интернете → п
 Строгий `audit` (без `--no-strict`) блокирует `draft`, `unverified`,
 `rejected`, `stale` и `awaiting-student`: написанный, но непроверенный материал
 нельзя публиковать. Пустой `plan.yml` в строгом режиме тоже считается ошибкой.
+`audit --json` печатает только список блокирующих объектов (`id`, `object`,
+`state`, `reason`, `sha`) и возвращает 1 при блокировке: этот вывод удобно
+сохранять артефактом CI и разбирать машинно.
 
 Вердикт «после исправлений» не делает материал `reviewed`: он остаётся
 `unverified`, пока правки не внесены и методист не перепроверил новую версию.
@@ -220,6 +223,11 @@ scores:
   `material-practice`, `material-presentation`): критерии, шкала 1–5, пороги,
   правило вердикта. Копировать рубрику в скилл или агента нельзя —
   `check_docs_drift.py` это ловит.
+- Покрытие проверок (`check_reviews_coverage.py`): у каждого написанного
+  занятия из `plan.yml` и каждого объекта из `docs/approvals.yml` есть
+  последний отчёт в `docs/reviews/<id>/` с вердиктом «да» или «после
+  исправлений» и `object_sha`, равным текущему отпечатку файла. Пропуск или
+  отпечаток другой версии — код 1.
 
 
 ## Утверждение преподавателя
@@ -348,8 +356,13 @@ python3 scripts/pipeline.py sha course/chapter-01/lecture-01.md
 Ворота — скрипты, поэтому они воспроизводятся на GitHub Actions без агентов:
 `check_repo.py`, `preflight.py`, `check_ktp.py`, `pipeline.py check`,
 `check_materials.py`, `exec_examples.py`, `check_presentation_layout.py`,
-`build_umk.py`, `build_site.py`, `check_links.py`. Сайт публикуется на GitHub
-Pages workflow `pages.yml` из того же `dist/site`.
+`build_umk.py`, `build_site.py`, `check_links.py`, `check_reviews_coverage.py`,
+`check_secrets.py`, `build_readme.py --check-links`. Версия SDK .NET
+фиксируется `global.json` (10, `rollForward: latestFeature`), потому что
+проекты целятся в `net10.0`. Сайт публикуется на GitHub Pages workflow
+`pages.yml` из того же `dist/site`: перед сборкой там стоит строгий
+`pipeline.py audit`, а после деплоя проверяется ответ 200 главной страницы и
+ключевых документов.
 
 Что на GitHub не запускается: сами агенты (лектор, практик, презентатор,
 методист, слепой студент) — это запросы к модели, они недетерминированы и
