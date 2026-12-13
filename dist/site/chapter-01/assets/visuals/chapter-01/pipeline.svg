@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">Путь программы на C# до выполнения</title>
+  <desc id="desc">Исходный файл Program.cs компилятор Roslyn превращает в сборку с IL и метаданными. Среда выполнения CLR загружает сборку, JIT-компилятор создаёт машинный код для процессора.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#14B8A6"/>
+    </marker>
+  </defs>
+  <rect width="1600" height="900" fill="#F8FAFC"/>
+  <text x="80" y="90" font-family="Inter, Arial, sans-serif" font-size="44" font-weight="700" fill="#0F2740">Путь программы на C# до выполнения</text>
+  <text x="80" y="140" font-family="Inter, Arial, sans-serif" font-size="26" fill="#64748B">Исходный код компилируется в IL, машинный код создаётся при запуске</text>
+
+  <g font-family="Inter, Arial, sans-serif" text-anchor="middle">
+    <rect x="80" y="260" width="240" height="160" rx="12" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="200" y="300" font-size="20" fill="#14B8A6" font-weight="700">1</text>
+    <text x="200" y="345" font-size="27" font-weight="700" fill="#0F2740">Program.cs</text>
+    <text x="200" y="383" font-size="23" fill="#64748B">исходный код</text>
+
+    <rect x="380" y="260" width="240" height="160" rx="12" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="500" y="300" font-size="20" fill="#14B8A6" font-weight="700">2</text>
+    <text x="500" y="345" font-size="27" font-weight="700" fill="#0F2740">Roslyn</text>
+    <text x="500" y="383" font-size="23" fill="#64748B">проверка типов</text>
+
+    <rect x="680" y="260" width="240" height="160" rx="12" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="800" y="300" font-size="20" fill="#14B8A6" font-weight="700">3</text>
+    <text x="800" y="345" font-size="27" font-weight="700" fill="#0F2740">Сборка .dll</text>
+    <text x="800" y="383" font-size="23" fill="#64748B">IL и метаданные</text>
+
+    <rect x="980" y="260" width="240" height="160" rx="12" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="1100" y="300" font-size="20" fill="#14B8A6" font-weight="700">4</text>
+    <text x="1100" y="345" font-size="27" font-weight="700" fill="#0F2740">CLR</text>
+    <text x="1100" y="383" font-size="23" fill="#64748B">загрузка сборки</text>
+
+    <rect x="1280" y="260" width="240" height="160" rx="12" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="1400" y="300" font-size="20" fill="#14B8A6" font-weight="700">5</text>
+    <text x="1400" y="345" font-size="27" font-weight="700" fill="#0F2740">JIT</text>
+    <text x="1400" y="383" font-size="23" fill="#64748B">машинный код</text>
+  </g>
+
+  <g stroke="#14B8A6" stroke-width="3" marker-end="url(#arrow)">
+    <line x1="320" y1="340" x2="374" y2="340"/>
+    <line x1="620" y1="340" x2="674" y2="340"/>
+    <line x1="920" y1="340" x2="974" y2="340"/>
+    <line x1="1220" y1="340" x2="1274" y2="340"/>
+    <line x1="1400" y1="420" x2="1400" y2="524"/>
+  </g>
+
+  <rect x="1280" y="530" width="240" height="100" rx="12" fill="#14B8A6" fill-opacity="0.15" stroke="#14B8A6" stroke-width="2"/>
+  <text x="1400" y="590" font-family="Inter, Arial, sans-serif" font-size="27" font-weight="700" fill="#0F2740" text-anchor="middle">Процессор</text>
+
+  <g font-family="Inter, Arial, sans-serif" font-size="24" fill="#0F2740">
+    <text x="80" y="500" font-weight="700">SDK собирает</text>
+    <line x1="80" y1="520" x2="620" y2="520" stroke="#F59E0B" stroke-width="3"/>
+    <text x="80" y="580" font-weight="700">Runtime выполняет</text>
+    <line x1="920" y1="520" x2="1520" y2="520" stroke="#F59E0B" stroke-width="3"/>
+    <text x="80" y="660" fill="#64748B">Одна сборка запускается на Windows и Linux,</text>
+    <text x="80" y="700" fill="#64748B">если установлена подходящая среда выполнения.</text>
+    <text x="80" y="770" fill="#64748B">Машинные команды создаются для конкретного</text>
+    <text x="80" y="810" fill="#64748B">процессора в момент первого вызова метода.</text>
+  </g>
+</svg>

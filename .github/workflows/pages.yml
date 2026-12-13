@@ -54,6 +54,12 @@ jobs:
       - name: Check links
         if: steps.materials.outputs.has_materials == 'true'
         run: python scripts/check_links.py
+      - name: Deployment summary
+        if: steps.materials.outputs.has_materials == 'true'
+        run: |
+          python scripts/actions_summary.py \
+            --base-url "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/" \
+            >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-pages-artifact@v3
         if: steps.materials.outputs.has_materials == 'true'
         with:
@@ -69,3 +75,15 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Deployment links
+        run: |
+          url="${{ steps.deployment.outputs.page_url }}"
+          url="${url%/}/"
+          {
+            echo "## Курс развёрнут"
+            echo
+            echo "- [Страница курса](${url})"
+            echo "- [Рабочая программа (DOCX)](${url}documents/rp.docx) · [PDF](${url}documents/rp.pdf)"
+            echo "- [КТП (DOCX)](${url}documents/ktp.docx) · [PDF](${url}documents/ktp.pdf)"
+            echo "- [УМК (DOCX)](${url}documents/umk.docx) · [PDF](${url}documents/umk.pdf)"
+          } >> "$GITHUB_STEP_SUMMARY"

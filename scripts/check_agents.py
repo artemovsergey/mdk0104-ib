@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Проверяет модели агентов по реестру ролей.
 
-Реестр `.opencode/agents/models.yml` — источник правды: у каждой роли есть
-основная и запасная модель. Агент проходит ворота, если его `model` входит
-в этот список. Одна общая модель для всех агентов больше не требуется.
+Реестр `.opencode/agents/models.yml` содержит рекомендуемые модели ролей: у
+каждой роли есть основная и запасная. Это рекомендации, а не ограничение: в
+зависимости от обстоятельств можно использовать любую доступную модель.
+Модель вне рекомендаций даёт предупреждение, но не блокирует работу.
 
     python3 scripts/check_agents.py
     python3 scripts/check_agents.py --global
@@ -70,6 +71,7 @@ def main() -> int:
 
     registry = load_registry(root)
     errors = 0
+    warnings = 0
     if not registry:
         print("ERROR: нет .opencode/agents/models.yml — реестр моделей не задан")
         errors += 1
@@ -101,10 +103,10 @@ def main() -> int:
             allowed = allowed_models(entry)
             if model not in allowed:
                 print(
-                    f"ERROR: {path.stem}: модель {model} не входит в допустимые "
-                    f"для роли: {', '.join(allowed) or '<пусто>'}"
+                    f"WARNING: {path.stem}: модель {model} не входит в рекомендации "
+                    f"для роли: {', '.join(allowed) or '<пусто>'} (это допустимо)"
                 )
-                errors += 1
+                warnings += 1
 
     if registry:
         for name in sorted(set(registry) - project_agents):
@@ -124,7 +126,7 @@ def main() -> int:
 
     if args.expect and errors:
         print(f"\nERROR: ожидалась модель {args.expect}")
-    print(f"\nАгентов: {len(seen)}; ошибок: {errors}")
+    print(f"\nАгентов: {len(seen)}; ошибок: {errors}; предупреждений: {warnings}")
     return 1 if errors else 0
 
 

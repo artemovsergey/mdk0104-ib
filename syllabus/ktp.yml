@@ -10,7 +10,7 @@ course:
   study_year: 3
   semester: 5
   teacher: "Артёмов Сергей Владимирович"
-  repo_slug: "mdk0104-ib243"
+  repo_slug: "mdk0104-ib"
 
 # Граница документа: один МДК и один семестр. Весь МДК 01.04 (36 ч)
 # проходится в 5 семестре, поэтому semester_total совпадает с mdk_total.

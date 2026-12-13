@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">Значимый и ссылочный типы при присваивании</title>
+  <desc id="desc">Слева переменная int копирует значение, поэтому изменение y не меняет x. Справа две переменные массива содержат ссылки на один объект, поэтому изменение элемента видно через обе.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#14B8A6"/>
+    </marker>
+  </defs>
+  <rect width="1600" height="900" fill="#F8FAFC"/>
+  <text x="80" y="90" font-family="Inter, Arial, sans-serif" font-size="44" font-weight="700" fill="#0F2740">Что копируется при присваивании</text>
+  <text x="80" y="140" font-family="Inter, Arial, sans-serif" font-size="26" fill="#64748B">Значимый тип копирует значение, ссылочный — ссылку на объект</text>
+  <line x1="800" y1="180" x2="800" y2="820" stroke="#64748B" stroke-width="2" stroke-dasharray="8 8"/>
+
+  <g font-family="Inter, Arial, sans-serif">
+    <text x="80" y="220" font-size="30" font-weight="700" fill="#0F2740">Значимый тип: int</text>
+    <g font-family="JetBrains Mono, Consolas, monospace" font-size="24" fill="#0F2740">
+      <text x="80" y="285">int x = 10;</text>
+      <text x="80" y="325">int y = x;</text>
+      <text x="80" y="365">y = 20;</text>
+    </g>
+
+    <rect x="110" y="440" width="170" height="90" rx="10" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="195" y="495" font-size="28" font-weight="700" fill="#0F2740" text-anchor="middle">x = 10</text>
+    <rect x="390" y="440" width="170" height="90" rx="10" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="475" y="495" font-size="28" font-weight="700" fill="#0F2740" text-anchor="middle">y = 20</text>
+    <line x1="280" y1="485" x2="384" y2="485" stroke="#14B8A6" stroke-width="3" marker-end="url(#arrow)"/>
+    <text x="332" y="465" font-size="20" fill="#64748B" text-anchor="middle">копия 10</text>
+
+    <text x="80" y="610" font-size="24" fill="#64748B">Две независимые ячейки:</text>
+    <text x="80" y="650" font-size="24" fill="#64748B">изменение y не меняет x.</text>
+
+    <text x="860" y="220" font-size="30" font-weight="700" fill="#0F2740">Ссылочный тип: int[]</text>
+    <g font-family="JetBrains Mono, Consolas, monospace" font-size="24" fill="#0F2740">
+      <text x="860" y="285">int[] first = { 1, 2, 3 };</text>
+      <text x="860" y="325">int[] second = first;</text>
+      <text x="860" y="365">second[0] = 99;</text>
+    </g>
+
+    <rect x="860" y="440" width="170" height="70" rx="10" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="945" y="484" font-size="26" font-weight="700" fill="#0F2740" text-anchor="middle">first</text>
+    <rect x="860" y="560" width="170" height="70" rx="10" fill="#FFFFFF" stroke="#0F2740" stroke-width="2"/>
+    <text x="945" y="604" font-size="26" font-weight="700" fill="#0F2740" text-anchor="middle">second</text>
+
+    <rect x="1220" y="455" width="280" height="150" rx="10" fill="#F59E0B" fill-opacity="0.15" stroke="#F59E0B" stroke-width="2"/>
+    <text x="1360" y="505" font-size="26" font-weight="700" fill="#0F2740" text-anchor="middle">массив</text>
+    <text x="1360" y="555" font-size="26" fill="#0F2740" text-anchor="middle">{99, 2, 3}</text>
+
+    <line x1="1030" y1="475" x2="1214" y2="505" stroke="#14B8A6" stroke-width="3" marker-end="url(#arrow)"/>
+    <line x1="1030" y1="595" x2="1214" y2="560" stroke="#14B8A6" stroke-width="3" marker-end="url(#arrow)"/>
+    <text x="1120" y="440" font-size="20" fill="#64748B" text-anchor="middle">ссылки</text>
+
+    <text x="860" y="720" font-size="24" fill="#64748B">Обе переменные указывают на один объект:</text>
+    <text x="860" y="760" font-size="24" fill="#64748B">изменение видно через first и second.</text>
+  </g>
+</svg>

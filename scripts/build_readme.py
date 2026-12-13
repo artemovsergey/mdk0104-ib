@@ -64,7 +64,7 @@ def testing_block(meta: dict) -> str:
     journal = f"{base}/jrn.pl?{urlencode({**common, 'sp': subject})}"
     rating = f"{base}/jrn_reyting.pl?{urlencode({**common, 'sp': subject})}"
     return (
-        "## Тестирование\n\n"
+        "# Тестирование\n\n"
         f"- **{group_label}:** <a href=\"{view}\">тестирование</a> · "
         f"<a href=\"{journal}\">журнал</a> · "
         f"<a href=\"{rating}\">рейтинг</a>\n"
@@ -112,7 +112,7 @@ def readme_text(plan: dict, meta: dict) -> str:
             kind = str(lesson.get("kind") or "lecture")
             counts[kind] = counts.get(kind, 0) + 1
 
-    lines.extend(["## Объём", ""])
+    lines.extend(["# Объем", ""])
     for kind in ("lecture", "practice", "selfstudy", "lab"):
         if not counts.get(kind):
             continue
@@ -121,11 +121,10 @@ def readme_text(plan: dict, meta: dict) -> str:
     lines.append("")
 
     counters: dict[str, int] = {}
-    presentations: list[dict[str, str]] = []
     for section in plan.get("sections") or []:
         number = section.get("number", "")
         section_title = section.get("title", "")
-        lines.extend([f"## Раздел {number}. {section_title}", ""])
+        lines.extend([f"# Раздел {number}. {section_title}", ""])
         for lesson in section.get("lessons") or []:
             label = label_for(lesson, counters)
             lesson_title = str(lesson.get("title") or "")
@@ -133,60 +132,33 @@ def readme_text(plan: dict, meta: dict) -> str:
             planned = bool(lesson.get("planned", True))
             path = ROOT / file
             if not planned and path.exists():
-                lines.append(f"- [{label}. {lesson_title}]({file})")
+                line = f"- [{label}. {lesson_title}]({file})"
+                lid = str(lesson.get("id") or "")
+                pdf = ROOT / "presentations" / "built" / lid / "course.pdf"
+                deck = str(lesson.get("presentation") or "")
+                if pdf.exists():
+                    line += f" · [презентация](presentations/built/{lid}/course.pdf)"
+                elif deck and (ROOT / deck).exists():
+                    line += f" · [презентация]({deck})"
+                lines.append(line)
             else:
                 lines.append(f"- {label}. {lesson_title} — в подготовке")
-            lid = str(lesson.get("id") or "")
-            base = ROOT / "presentations" / "built" / lid
-            slides = base / "index.html"
-            pdf = base / "course.pdf"
-            board = base / "board.excalidraw"
-            preview = base / "board.png"
-            share = base / "board.url"
-            if slides.exists() or pdf.exists() or board.exists():
-                presentations.append({
-                    "label": label,
-                    "id": lid,
-                    "slides": "1" if slides.exists() else "",
-                    "pdf": "1" if pdf.exists() else "",
-                    "board": "1" if board.exists() else "",
-                    "preview": "1" if preview.exists() else "",
-                    "share": share.read_text(encoding="utf-8").strip()
-                    if share.exists() else "",
-                })
         lines.append("")
 
-    if presentations:
-        lines.extend(["## Презентации", ""])
-        pages = str(meta.get("pages_base") or "").rstrip("/")
-        for deck in presentations:
-            label = deck["label"]
-            lid = deck["id"]
-            if deck["pdf"]:
-                target = (f"{pages}/presentations/{lid}/course.pdf"
-                          if pages else f"presentations/built/{lid}/course.pdf")
-                lines.append(f"- [{label} (PDF)]({target})")
-            if deck["share"]:
-                lines.append(f"- [{label} (доска Excalidraw)]({deck['share']})")
-            elif deck["board"]:
-                target = (f"{pages}/presentations/{lid}/board.excalidraw"
-                          if pages else f"presentations/built/{lid}/board.excalidraw")
-                lines.append(f"- [{label} (доска Excalidraw)]({target})")
-            if deck["preview"]:
-                target = (f"{pages}/presentations/{lid}/board.png"
-                          if pages else f"presentations/built/{lid}/board.png")
-                lines.append(f"- [{label} (общий предпросмотр доски, PNG 1600 px)]({target})")
-        lines.extend([
-            "",
-            "Доска Excalidraw — основной формат презентации.",
-        ])
-        lines.append("")
-
+    documents = [
+        ("Рабочая программа", "syllabus/rp.docx"),
+        ("Календарно-тематический план", "syllabus/ktp.docx"),
+        ("УМК", "dist/umk/umk.docx"),
+        ("УМК для просмотра", "dist/umk/umk.pdf"),
+    ]
+    lines.extend(["# Документы", ""])
+    for title, rel in documents:
+        if (ROOT / rel).exists():
+            lines.append(f"- [{title}]({rel})")
     lines.extend([
-        "## Дополнительно",
         "",
-        "- [Рабочая программа](syllabus/rp.md)",
-        "- [Календарно-тематический план](syllabus/ktp.md)",
+        "# Дополнительно",
+        "",
         "- [Как устроен курс и пайплайн](docs/pipeline.md)",
         models_line(),
         "",

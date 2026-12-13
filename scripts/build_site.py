@@ -2,7 +2,7 @@
 """Собирает сайт курса в dist/site и печатает PDF через Chrome.
 
 Запуск из корня репозитория предмета:
-    python3 scripts/build_site.py            # сайт и PDF УМК
+    python3 scripts/build_site.py            # сайт и PDF занятий
     python3 scripts/build_site.py --no-pdf   # только сайт
 
 Сайт — производный артефакт: источник правды остаётся в Markdown. Страницы
@@ -55,8 +55,25 @@ a { color: #0b6f8a; }
 table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .93rem; }
 th, td { border: 1px solid var(--line); padding: .45rem .6rem; text-align: left; vertical-align: top; }
 th { background: #eef2f6; font-family: "Inter", Arial, sans-serif; font-size: .85rem; }
-pre { background: var(--code); color: #f8fafc; padding: .85rem 1rem; border-radius: 8px;
-  overflow-x: auto; font-size: .84rem; line-height: 1.45; }
+pre { background: #f6f8fa; color: #24292f; padding: .85rem 1rem; border: 1px solid var(--line);
+  border-radius: 8px; overflow-x: auto; font-size: .84rem; line-height: 1.5; }
+pre code { background: none; padding: 0; font-size: 1em; }
+pre a { color: inherit; text-decoration: none; }
+pre .kw, pre .cf { color: #cf222e; }
+pre .dt { color: #0550ae; }
+pre .st, pre .ch, pre .sc, pre .vs, pre .ss { color: #0a3069; }
+pre .dv, pre .fl, pre .bn { color: #0550ae; }
+pre .fu { color: #8250df; }
+pre .at { color: #116329; }
+pre .ex { color: #953800; }
+pre .bu, pre .cn { color: #0550ae; }
+pre .co, pre .do, pre .an { color: #6e7781; font-style: italic; }
+pre .va { color: #953800; }
+pre .op { color: #57606a; }
+pre .ot { color: #24292f; }
+pre .pp, pre .im { color: #6e7781; }
+pre .er, pre .al { color: #82071e; background: #ffebe9; }
+pre .wa { color: #9a6700; }
 code { font-family: "JetBrains Mono", Consolas, monospace; font-size: .88em; }
 p code, li code, td code { background: #eef2f6; padding: .05rem .3rem; border-radius: 4px; }
 blockquote { margin: 1rem 0; padding: .5rem 1rem; border-left: 3px solid var(--accent);
@@ -76,6 +93,11 @@ figcaption, em.caption { color: var(--muted); font-size: .88rem; }
 .status.rejected { background: #fde8e8; color: #991b1b; }
 .status.stale { background: #fef3c7; color: #92400e; }
 .status.awaiting-student { background: #e0e7ff; color: #3730a3; }
+table.ktp td.num { width: 3rem; text-align: right; color: var(--muted); }
+table.ktp td.section { background: #f8fafc; font-weight: 600; color: var(--navy); }
+table.ktp td.hours { width: 4rem; text-align: center; }
+table.ktp td.links { min-width: 12rem; }
+table.documents td:first-child { width: 55%; }
 footer.site { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
   color: var(--muted); font-size: .85rem; }
 """
@@ -85,7 +107,7 @@ HEADER = """\
   <a class="brand" href="{root}index.html">{code} · {title}</a>
   <nav>
     <a href="{root}index.html">План</a>
-    {umk_link}
+    {documents_link}
   </nav>
 </header>
 """
@@ -254,15 +276,36 @@ def copy_built_presentations() -> int:
     return copied
 
 
+def copy_documents() -> int:
+    """Кладёт DOCX и PDF документов курса в сайт: HTML для них не делаем."""
+    documents = [
+        (ROOT / "syllabus" / "rp.docx", "rp.docx"),
+        (ROOT / "syllabus" / "rp.pdf", "rp.pdf"),
+        (ROOT / "syllabus" / "ktp.docx", "ktp.docx"),
+        (ROOT / "syllabus" / "ktp.pdf", "ktp.pdf"),
+        (ROOT / "dist" / "umk" / "umk.docx", "umk.docx"),
+        (ROOT / "dist" / "umk" / "umk.pdf", "umk.pdf"),
+    ]
+    existing = [(src, name) for src, name in documents if src.exists()]
+    if not existing:
+        return 0
+    target = SITE / "documents"
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    for src, name in existing:
+        shutil.copy2(src, target / name)
+    return len(existing)
+
+
 def write_page(rel: str, title: str, body: str, meta: dict, root: str) -> None:
-    umk_link = ""
-    if (ROOT / "dist" / "umk" / "umk.md").exists():
-        umk_link = f'<a href="{root}umk.html">УМК</a>'
+    documents_link = f'<a href="{root}index.html#documents">Документы</a>'
     page = PAGE.format(
         title=title,
         root=root,
         header=HEADER.format(root=root, code=meta.get("code", ""),
-                             title=meta.get("title", ""), umk_link=umk_link),
+                             title=meta.get("title", ""),
+                             documents_link=documents_link),
         body=body,
         footer=FOOTER.format(group=meta.get("group", ""), year=meta.get("year", "")),
     )
@@ -283,77 +326,93 @@ def lesson_state(lid: str, file: str, kind: str = "", planned: bool = False) -> 
     return state
 
 
+def documents_block() -> str:
+    """Ссылки на документы курса: DOCX как основной формат, PDF для просмотра."""
+    documents = [
+        ("Рабочая программа", "syllabus/rp.docx", "documents/rp.docx", "DOCX"),
+        ("Рабочая программа, просмотр", "syllabus/rp.pdf", "documents/rp.pdf", "PDF"),
+        ("Календарно-тематический план", "syllabus/ktp.docx", "documents/ktp.docx", "DOCX"),
+        ("Календарно-тематический план, просмотр", "syllabus/ktp.pdf", "documents/ktp.pdf", "PDF"),
+        ("УМК", "dist/umk/umk.docx", "documents/umk.docx", "DOCX"),
+        ("УМК, просмотр", "dist/umk/umk.pdf", "documents/umk.pdf", "PDF"),
+    ]
+    rows = [
+        f'<tr><td>{title}</td><td>{fmt}</td><td><a href="{href}">открыть</a></td></tr>'
+        for title, source, href, fmt in documents
+        if (ROOT / source).exists()
+    ]
+    if not rows:
+        return ""
+    return (
+        '<h2 id="documents">Документы</h2>\n'
+        '<table class="documents">\n'
+        "<thead><tr><th>Документ</th><th>Формат</th><th>Ссылка</th></tr></thead>\n"
+        "<tbody>\n" + "\n".join(rows) + "\n</tbody>\n</table>"
+    )
+
+
 def index_page(plan: dict, meta: dict) -> str:
+    """Содержание курса таблицей, как в КТП: разделы, темы, виды занятий и ссылки."""
     rows = []
-    links = []
+    number = 0
+    kinds = {"lecture": "Лекция", "practice": "Практика",
+             "selfstudy": "Самостоятельная", "lab": "Лабораторная"}
     for section in plan.get("sections") or []:
-        for lesson in section.get("lessons") or []:
+        lessons = section.get("lessons") or []
+        for offset, lesson in enumerate(lessons):
+            number += 1
             lid = str(lesson.get("id", ""))
             file = str(lesson.get("file") or "")
             state = lesson_state(
                 lid, file, str(lesson.get("kind", "")), bool(lesson.get("planned", True))
             )
-            label = {"lecture": "Лекция", "practice": "Практика", "selfstudy": "СР"}.get(
-                str(lesson.get("kind")), "Занятие")
-            if state == "planned":
-                title = lessons_title(lesson)
-            else:
-                stem = Path(file).stem
-                title = f'<a href="chapter-01/{stem}.html">{lessons_title(lesson)}</a>'
-                links.append((lid, f"chapter-01/{stem}.html", lessons_title(lesson)))
+            links = []
+            if state != "planned" and file:
+                links.append(f'<a href="chapter-01/{Path(file).stem}.html">конспект</a>')
                 built = ROOT / "presentations" / "built" / lid
                 deck = str(lesson.get("presentation") or "")
                 if (built / "course.pdf").exists():
-                    links.append((lid, f"presentations/{lid}/course.pdf",
-                                  f"Презентация (PDF) к занятию {lid}"))
+                    links.append(f'<a href="presentations/{lid}/course.pdf">презентация</a>')
                 elif deck and (ROOT / deck).exists():
-                    deck_stem = Path(deck).stem
-                    links.append((lid, f"chapter-01/{deck_stem}.html",
-                                  f"Презентация к занятию {lid}"))
-                if (built / "board.png").exists():
-                    links.append((lid, f"presentations/{lid}/board.png",
-                                  f"Доска Excalidraw к занятию {lid}"))
+                    links.append(
+                        f'<a href="chapter-01/{Path(deck).stem}.html">презентация</a>'
+                    )
                 if (built / "board.excalidraw").exists():
-                    links.append((lid, f"presentations/{lid}/board.excalidraw",
-                                  f"Исходник доски .excalidraw к занятию {lid}"))
+                    links.append(f'<a href="presentations/{lid}/board.excalidraw">доска</a>')
+                if (built / "board.png").exists():
+                    links.append(f'<a href="presentations/{lid}/board.png">доска PNG</a>')
+            else:
+                links.append('<span class="status planned">в подготовке</span>')
+            section_cell = ""
+            if offset == 0:
+                section_cell = (
+                    f'<td class="section" rowspan="{len(lessons)}">'
+                    f'Раздел {section.get("number", "")}. '
+                    f'{section.get("title", "")}</td>'
+                )
             rows.append(
-                f'<tr><td>{lid}</td><td>{label}</td><td>{title}</td>'
-                f'<td>{lesson.get("hours", "")}</td>'
-                f'<td><span class="status {state}">{state}</span></td></tr>'
+                f'<tr><td class="num">{number}</td>{section_cell}'
+                f'<td>{lessons_title(lesson)}</td>'
+                f'<td>{kinds.get(str(lesson.get("kind")), "Занятие")}</td>'
+                f'<td class="hours">{lesson.get("hours", "")}</td>'
+                f'<td class="links">{" · ".join(links)}</td></tr>'
             )
-    plan_rows = "\n".join(rows)
-    nav = "\n".join(
-        f'<li><a href="{href}">{title}</a> <span style="color:#64748b">— {lid}</span></li>'
-        for lid, href, title in links
-    )
-    body = f"""\
+    documents = documents_block()
+    return f"""\
 <h1>{meta.get('code', '')}. {meta.get('title', '')}</h1>
 <p>{meta.get('specialty', '')} · группа {meta.get('group', '')} · {meta.get('year', '')} учебный год ·
 преподаватель {meta.get('teacher', '')}</p>
 <p>Часы: всего {plan.get('hours', {}).get('total', '')}, теория {plan.get('hours', {}).get('theory', '')},
 практика {plan.get('hours', {}).get('practice', '')},
 самостоятельная работа {plan.get('hours', {}).get('selfstudy', '')}.</p>
-<h2>Материалы</h2>
-<ul>
-{nav}
-</ul>
-<h2>План занятий</h2>
-<table>
-<thead><tr><th>ID</th><th>Вид</th><th>Тема</th><th>Часы</th><th>Статус</th></tr></thead>
+<table class="ktp">
+<thead><tr><th>№</th><th>Раздел</th><th>Тема</th><th>Вид</th><th>Часы</th><th>Материалы</th></tr></thead>
 <tbody>
-{plan_rows}
+{chr(10).join(rows)}
 </tbody>
 </table>
-<p>Статусы: <span class="status planned">planned</span> — материала нет,
-<span class="status draft">draft</span> — написан, не проверен,
-<span class="status unverified">unverified</span> — отчёт не привязан к версии,
-<span class="status rejected">rejected</span> — вердикт «нет»,
-<span class="status stale">stale</span> — материал изменился после проверки,
-<span class="status awaiting-student">awaiting-student</span> — практика ждёт прогона,
-<span class="status reviewed">reviewed</span> — проверен методистом,
-<span class="status ready">ready</span> — вошёл в собранный УМК.</p>
+{documents}
 """
-    return body
 
 
 def lessons_title(lesson: dict) -> str:
@@ -386,15 +445,6 @@ def presentation_page(md_rel: str) -> str:
             continue
         slides.append(f'<section class="slide" id="slide-{number}">\n{part}\n</section>')
     return "\n".join(slides)
-
-
-def umk_page(meta: dict, root: str) -> str | None:
-    umk_md = ROOT / "dist" / "umk" / "umk.md"
-    if not umk_md.exists():
-        return None
-    text = umk_md.read_text(encoding="utf-8").replace("<!-- PAGEBREAK -->", "")
-    html = rewrite_assets(pandoc(text, umk_md))
-    return rewrite_links(html, "")
 
 
 def print_pdf(html_rel: str, pdf_rel: str) -> Path | None:
@@ -431,6 +481,7 @@ def main() -> int:
         shutil.rmtree(SITE)
     SITE.mkdir(parents=True)
     (SITE / "style.css").write_text(CSS, encoding="utf-8")
+    documents = copy_documents()
 
     write_page("index.html", f"{meta.get('code', '')} — план курса", index_page(plan, meta), meta, "")
 
@@ -455,25 +506,14 @@ def main() -> int:
                            f"Презентация к занятию {lid}", body, meta, "../")
                 pages += 1
 
-    umk_body = umk_page(meta, "")
-    if umk_body:
-        write_page("umk.html", "УМК", umk_body, meta, "")
-        pages += 1
-    else:
-        print("WARN: dist/umk/umk.md нет — страница УМК не собрана", file=sys.stderr)
-
     assets = copy_assets()
     solutions = copy_solutions()
     decks = copy_built_presentations()
     print(f"Сайт: dist/site; страниц {pages + 1}, файлов вложений {assets}, "
-          f"файлов эталонов {solutions}, презентаций {decks}")
+          f"файлов эталонов {solutions}, презентаций {decks}, документов {documents}")
 
     if args.no_pdf:
         return 0
-    if umk_body:
-        pdf = print_pdf("umk.html", "dist/umk/umk.pdf")
-        if pdf:
-            print(f"PDF:  {pdf.relative_to(ROOT)}")
     for section in plan.get("sections") or []:
         for lesson in section.get("lessons") or []:
             file = str(lesson.get("file") or "")

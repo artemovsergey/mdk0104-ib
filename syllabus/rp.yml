@@ -12,7 +12,7 @@ course:
   study_year: null
   semester: null
   teacher: ""
-  repo_slug: "mdk0104-ib243"
+  repo_slug: "mdk0104-ib"
 
 hours:
   # module_total — объём всего ПМ.01 по актуальному учебному плану

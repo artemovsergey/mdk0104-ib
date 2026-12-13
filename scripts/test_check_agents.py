@@ -85,11 +85,12 @@ class AgentRegistryTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_model_outside_role_whitelist_fails(self) -> None:
+    def test_model_outside_role_recommendations_warns(self) -> None:
         self.write_agent("reviewer", "opencode-go/deepseek-v4.1-flash")
         result = self.run_gate()
-        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("не входит", result.stdout)
+        self.assertIn("предупреждений: 1", result.stdout)
 
     def test_agent_without_registry_entry_fails(self) -> None:
         self.write_agent("extra", "opencode-go/deepseek-v4.1-flash")
