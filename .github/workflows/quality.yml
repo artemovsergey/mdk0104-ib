@@ -31,6 +31,7 @@ jobs:
           python scripts/test_build_readme.py
           python scripts/test_check_reviews_coverage.py
           python scripts/test_check_secrets.py
+          python scripts/test_check_dist.py
       - name: Agents follow model registry
         run: python scripts/check_agents.py
       # Токены и ключи проверяются по отслеживаемым файлам, а не по всему
@@ -247,3 +248,7 @@ jobs:
         run: python scripts/build_site.py --no-pdf
       - name: Check links
         run: python scripts/check_links.py
+      # dist/ в репозитории должен совпадать с пересборкой из исходников:
+      # иначе опубликованный сайт расходится с курсом.
+      - name: dist matches sources
+        run: python scripts/check_dist.py

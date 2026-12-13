@@ -97,7 +97,7 @@ class SecretsTest(unittest.TestCase):
     def test_documented_example_is_allowlisted(self) -> None:
         self.repo.write(
             "docs/setup.md",
-            "Пример конфигурации: password: example12345\n",
+            "Пример конфигурации: password:" + " example12345\n",
         )
         result = self.repo.run()
         self.assertEqual(result.returncode, 0, result.stdout)
