@@ -115,9 +115,12 @@ def readme_text(plan: dict, meta: dict) -> str:
             path = ROOT / file
             if not planned and path.exists():
                 line = f"- [{label}. {lesson_title}]({file})"
-                deck = str(lesson.get("presentation") or "")
-                if deck and (ROOT / deck).exists():
-                    line += f" · [презентация]({deck})"
+                lid = str(lesson.get("id") or "")
+                built = ROOT / "presentations" / "built" / lid
+                if (built / "course.pdf").exists():
+                    line += f" · [презентация](presentations/built/{lid}/course.pdf)"
+                elif (built / "board.excalidraw").exists():
+                    line += f" · [презентация](presentations/built/{lid}/board.excalidraw)"
                 lines.append(line)
             else:
                 lines.append(f"- {label}. {lesson_title} — в подготовке")

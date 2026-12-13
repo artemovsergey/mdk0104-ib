@@ -12,29 +12,29 @@
 
 # Раздел 1. Основы C# и .NET
 
-- [Лекция 1. Основы C# и .NET, типы данных](course/chapter-01/lecture-01.md) · [презентация](course/chapter-01/presentation-01.md)
+- [Лекция 1. Основы C# и .NET, типы данных](course/chapter-01/lecture-01.md) · [презентация](presentations/built/1-l1/course.pdf)
 - [Практика 1. Работа с типами данных и преобразованиями](course/chapter-01/practice-01.md)
-- [Лекция 2. Условные выражения, циклы и структуры данных](course/chapter-01/lecture-02.md) · [презентация](course/chapter-01/presentation-02.md)
+- [Лекция 2. Условные выражения, циклы и структуры данных](course/chapter-01/lecture-02.md) · [презентация](presentations/built/1-l2/board.excalidraw)
 - [Практика 2. Управление потоком выполнения](course/chapter-01/practice-02.md)
 - [Самостоятельная работа 1. Консольный калькулятор](course/chapter-01/selfwork-01.md)
 
 # Раздел 2. Объектно-ориентированное программирование
 
-- [Лекция 3. Объектно-ориентированное программирование](course/chapter-02/lecture-03.md) · [презентация](course/chapter-02/presentation-03.md)
+- [Лекция 3. Объектно-ориентированное программирование](course/chapter-02/lecture-03.md) · [презентация](presentations/built/2-l3/board.excalidraw)
 - [Практика 3. Создание классов и объектов](course/chapter-02/practice-03.md)
 - [Практика 4. Реализация наследования и виртуальных методов](course/chapter-02/practice-04.md)
 - [Практика 5. Создание интерфейсов и абстрактных классов](course/chapter-02/practice-05.md)
 
 # Раздел 3. Многопоточность и асинхронность
 
-- [Лекция 4. Основы многопоточности и асинхронности](course/chapter-03/lecture-04.md) · [презентация](course/chapter-03/presentation-04.md)
+- [Лекция 4. Основы многопоточности и асинхронности](course/chapter-03/lecture-04.md) · [презентация](presentations/built/3-l4/board.excalidraw)
 - [Практика 6. Создание и управление потоками](course/chapter-03/practice-06.md)
 - [Практика 7. Синхронизация потоков (lock, Monitor, Mutex)](course/chapter-03/practice-07.md)
 - [Практика 8. Использование Task и async/await](course/chapter-03/practice-08.md)
 
 # Раздел 4. Работа с базами данных. Entity Framework Core
 
-- [Лекция 5. Entity Framework Core. ORM для C#](course/chapter-04/lecture-05.md) · [презентация](course/chapter-04/presentation-05.md)
+- [Лекция 5. Entity Framework Core. ORM для C#](course/chapter-04/lecture-05.md) · [презентация](presentations/built/4-l5/board.excalidraw)
 - [Практика 9. Подходы Code First и Database First](course/chapter-04/practice-09.md)
 - [Практика 10. Конфигурирование базы данных](course/chapter-04/practice-10.md)
 - [Практика 11. Разработка REST API](course/chapter-04/practice-11.md)

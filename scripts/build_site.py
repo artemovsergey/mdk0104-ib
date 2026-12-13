@@ -256,15 +256,14 @@ def copy_solutions() -> int:
     return copied
 
 
-BUILT_SKIP = {"index.html", "course.pdf"}
+BUILT_SKIP = {"index.html"}
 
 
 def copy_built_presentations() -> int:
-    """Кладёт собранные доски Excalidraw рядом с сайтом.
+    """Кладёт собранные доски и PDF презентаций рядом с сайтом.
 
-    Страница и PDF презентации не переносятся: источник презентации —
-    Markdown, а `index.html` и `course.pdf` в `presentations/built/`
-    игнорируются git и в свежем клоне отсутствуют.
+    `index.html` не переносится: HTML-презентации в курсе нет, источник
+    презентации — Markdown, а PDF и доска Excalidraw публикуются как есть.
     """
     source = ROOT / "presentations" / "built"
     if not source.exists():
@@ -380,11 +379,8 @@ def index_page(plan: dict, meta: dict) -> str:
             if state != "planned" and file:
                 links.append(f'<a href="chapter-01/{Path(file).stem}.html">конспект</a>')
                 built = ROOT / "presentations" / "built" / lid
-                deck = str(lesson.get("presentation") or "")
-                if deck and (ROOT / deck).exists():
-                    links.append(
-                        f'<a href="chapter-01/{Path(deck).stem}.html">презентация</a>'
-                    )
+                if (built / "course.pdf").exists():
+                    links.append(f'<a href="presentations/{lid}/course.pdf">презентация</a>')
                 if (built / "board.excalidraw").exists():
                     links.append(f'<a href="presentations/{lid}/board.excalidraw">доска</a>')
                 if (built / "board.png").exists():

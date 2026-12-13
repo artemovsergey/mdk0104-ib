@@ -50,9 +50,8 @@ def material_links(lesson: dict, base: str) -> list[str]:
     if file and (ROOT / file).exists():
         links.append(f"[конспект]({base}chapter-01/{Path(file).stem}.html)")
     built = ROOT / "presentations" / "built" / lid
-    deck = str(lesson.get("presentation") or "")
-    if deck and (ROOT / deck).exists():
-        links.append(f"[презентация]({base}chapter-01/{Path(deck).stem}.html)")
+    if (built / "course.pdf").exists():
+        links.append(f"[презентация]({base}presentations/{lid}/course.pdf)")
     if (built / "board.excalidraw").exists():
         links.append(f"[доска]({base}presentations/{lid}/board.excalidraw)")
     return links
