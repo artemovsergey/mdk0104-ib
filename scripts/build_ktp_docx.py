@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Собирает syllabus/ktp.docx из syllabus/ktp.yml по форме колледжа.
+"""Собирает syllabus/ktp.docx, заполняя официальный бланк templates/ktp.docx.
 
-Форма — из `templates/ktp.docx`: титульный блок с утверждением, объём часов,
-таблица занятий по разделам, источники. Бланк не содержит placeholders, поэтому
-документ строится заново с теми же реквизитами; отклонение зафиксировано в
-`docs/ktp-notes.md`.
+Бланк колледжа не содержит placeholders, поэтому документ не строится заново:
+заполняются существующие абзацы, ячейки и строки таблицы, а стили, поля,
+колонтитулы и разрывы секций остаются бланковыми.
 
 Запуск из корня репозитория предмета:
     python3 scripts/build_ktp_docx.py
@@ -14,225 +13,173 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import sys
 from pathlib import Path
 
 import yaml
 from docx import Document
-from docx.enum.section import WD_ORIENT
-from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Cm, Pt
+from docx.table import _Row
+from docx.text.paragraph import Paragraph
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "templates" / "ktp.docx"
 OUT = ROOT / "syllabus" / "ktp.docx"
 
-MINISTRY = (
-    "МИНИСТЕРСТВО ЭНЕРГЕТИКИ, ПРОМЫШЛЕННОСТИ И СВЯЗИ СТАВРОПОЛЬСКОГО КРАЯ"
-)
-INSTITUTION = (
-    "Государственное бюджетное профессиональное образовательное учреждение "
-    "«Ставропольский колледж связи имени Героя Советского Союза В.А. Петрова»"
-)
 KIND_LABELS = {
     "lecture": "Лекция",
     "practice": "Практическая работа",
     "selfstudy": "Самостоятельная работа",
     "lab": "Лабораторная работа",
 }
+SPECIALTY_NAME = "Информационные системы и программирование"
 
 
 def load(rel: str) -> dict:
     return yaml.safe_load((ROOT / rel).read_text(encoding="utf-8")) or {}
 
 
-def para(doc: Document, text: str = "", *, bold: bool = False,
-         align: str = "left", size: int = 11, space_before: int = 0,
-         space_after: int = 0):
-    p = doc.add_paragraph()
-    p.alignment = {
-        "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
-        "center": WD_ALIGN_PARAGRAPH.CENTER,
-        "left": WD_ALIGN_PARAGRAPH.LEFT,
-        "right": WD_ALIGN_PARAGRAPH.RIGHT,
-    }[align]
-    p.paragraph_format.space_before = Pt(space_before)
-    p.paragraph_format.space_after = Pt(space_after)
-    if text:
-        run = p.add_run(text)
-        run.bold = bold
-        run.font.size = Pt(size)
-        run.font.name = "Times New Roman"
-    return p
+def set_text(paragraph: Paragraph, text: str) -> None:
+    """Заменить текст абзаца, сохранив формат первого run (стиль бланка)."""
+    runs = paragraph.runs
+    if runs:
+        runs[0].text = text
+        for run in runs[1:]:
+            run._element.getparent().remove(run._element)
+    else:
+        paragraph.add_run(text)
 
 
-def fixed_layout(out, widths: list[float]) -> None:
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-
-    out.autofit = False
-    table_pr = out._tbl.tblPr
-    layout = table_pr.find(qn("w:tblLayout"))
-    if layout is None:
-        layout = OxmlElement("w:tblLayout")
-        table_pr.append(layout)
-    layout.set(qn("w:type"), "fixed")
-    for index, width in enumerate(widths):
-        if index >= len(out.columns):
-            break
-        out.columns[index].width = Cm(width)
-        for cell in out.columns[index].cells:
-            cell.width = Cm(width)
+def insert_after(paragraph: Paragraph, text: str, *, bold: bool | None = None) -> Paragraph:
+    new_p = copy.deepcopy(paragraph._p)
+    paragraph._p.addnext(new_p)
+    result = Paragraph(new_p, paragraph._parent)
+    set_text(result, text)
+    if bold is not None:
+        for run in result.runs:
+            run.bold = bold
+    return result
 
 
-def make_table(doc: Document, header: list[str], widths: list[float]):
-    out = doc.add_table(rows=1, cols=len(header))
-    out.style = "Table Grid"
-    out.alignment = WD_TABLE_ALIGNMENT.CENTER
-    for cell, text in zip(out.rows[0].cells, header):
-        cell.text = ""
-        p = cell.paragraphs[0]
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        run = p.add_run(str(text))
-        run.bold = True
-        run.font.size = Pt(9)
-        run.font.name = "Times New Roman"
-    fixed_layout(out, widths)
-    return out
+def append_lines(paragraph: Paragraph, lines: list[str]) -> None:
+    current = paragraph
+    for line in lines:
+        current = insert_after(current, str(line), bold=False)
 
 
-def add_row(out, values: list[str], *, bold: bool = False,
-            center: list[int] | None = None, size: int = 9) -> None:
-    row = out.add_row()
-    center = center or []
-    for index, (cell, value) in enumerate(zip(row.cells, values)):
-        cell.text = ""
-        p = cell.paragraphs[0]
-        p.alignment = (WD_ALIGN_PARAGRAPH.CENTER if index in center
-                       else WD_ALIGN_PARAGRAPH.LEFT)
-        run = p.add_run(str(value))
-        run.bold = bold
-        run.font.size = Pt(size)
-        run.font.name = "Times New Roman"
+def set_cell(cell, text: str) -> None:
+    first = cell.paragraphs[0]
+    set_text(first, text)
+    for extra in cell.paragraphs[1:]:
+        extra._p.getparent().remove(extra._p)
 
 
-def header_block(doc: Document, data: dict) -> None:
+def fill_row(row: _Row, values: list[str]) -> None:
+    for cell, value in zip(row.cells, values):
+        set_cell(cell, value)
+
+
+def initials(full_name: str) -> str:
+    parts = full_name.split()
+    if len(parts) < 2:
+        return full_name
+    return " ".join(p[0] + "." for p in parts[1:]) + " " + parts[0]
+
+
+def title_page(doc: Document, data: dict) -> None:
     course = data.get("course") or {}
     header = data.get("header") or {}
     hours = data.get("hours") or {}
+    ps = doc.paragraphs
 
-    para(doc, MINISTRY, bold=True, align="center", size=10)
-    para(doc, INSTITUTION, bold=True, align="center", size=10, space_after=10)
-    para(doc, "УТВЕРЖДАЮ", align="right")
-    para(doc, "Заместитель директора по учебно-воспитательной работе",
-         align="right")
-    para(doc, "________________ Е.В. Саклакова", align="right")
-    para(doc, "«_____» _____________ 2026 года", align="right", space_after=10)
+    approved = str(header.get("approved_by") or "")
+    role, name = "Заместитель директора по учебно-воспитательной работе", "Е.В. Саклакова"
+    if approved:
+        bits = approved.rsplit(" ", 2)
+        if len(bits) == 3:
+            role, name = bits[0], f"{bits[1]} {bits[2]}"
+    set_text(ps[7], role)
+    set_text(ps[8], f"________________ {name}")
+    set_text(ps[9], "«_____» _____________ 2026 года")
 
-    para(doc, "Календарно-тематический план", bold=True, align="center",
-         size=14)
-    para(doc, "по профессиональному модулю", align="center")
-    para(doc, "ПМ.01 «Разработка модулей программного обеспечения для "
-              "компьютерных систем»", align="center")
-    para(doc, f"{course.get('code', '')} «{course.get('title', '')}»",
-         bold=True, align="center", space_after=8)
-    para(doc, f"на семестр {course.get('semester', '')}    "
-              f"{course.get('year', '')} учебный год    "
-              f"курс {course.get('study_year', '')}    "
-              f"группа {course.get('group', '')}".replace("ИБ-", "ИБ"),
-         align="center")
-    para(doc, f"Преподаватель: {course.get('teacher', '')}", align="center")
-    para(doc, f"Курс {course.get('study_year', '')}, Специальность "
-              f"{course.get('specialty', '')} «Информационные системы и "
-              f"программирование»", align="center", space_after=8)
+    set_text(ps[13], f"По {course.get('code', '')} «{course.get('title', '')}»")
+    set_text(ps[14],
+             f"на {course.get('semester', '')} семестр {course.get('year', '')} "
+             f"учебный год\tкурс {course.get('study_year', '')}\t"
+             f"группа {course.get('group', '')}")
+    set_text(ps[15], "")
+    set_text(ps[16], f"Преподаватель(и): {course.get('teacher', '')}")
 
-    volume = doc.add_table(rows=0, cols=2)
-    volume.style = "Table Grid"
-    volume.alignment = WD_TABLE_ALIGNMENT.LEFT
-    rows = [
-        ("Общее количество часов", str(hours.get("total", 0))),
-        ("в том числе во взаимодействии с преподавателем",
-         str(hours.get("teacher", 0))),
-        ("из них теоретические занятия", str(hours.get("theory", 0))),
-        ("практические занятия", str(hours.get("practice", 0))),
-        ("без взаимодействия с преподавателем (самостоятельная работа)",
-         str(hours.get("selfstudy", 0))),
-    ]
-    for title, value in rows:
-        row = volume.add_row()
-        row.cells[0].text = ""
-        row.cells[1].text = ""
-        p = row.cells[0].paragraphs[0]
-        run = p.add_run(title)
-        run.font.size = Pt(9)
-        run.font.name = "Times New Roman"
-        p2 = row.cells[1].paragraphs[0]
-        p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        run2 = p2.add_run(value)
-        run2.font.size = Pt(9)
-        run2.font.name = "Times New Roman"
-    fixed_layout(volume, [10.0, 3.0])
+    set_text(ps[17],
+             f"Курс {course.get('study_year', '')}, Специальность "
+             f"{course.get('specialty', '')} «{SPECIALTY_NAME}»"
+             f"\t\t\tОбщее количество часов – {hours.get('total', 0)}, "
+             f"аудиторных – {hours.get('teacher', 0)}")
+    set_text(ps[18],
+             f"в том числе:\tтеоретические занятия – {hours.get('theory', 0)}\t\t\t\t"
+             f" практические занятия – {hours.get('practice', 0)}\t\t\t\t"
+             f" лабораторные работы – {hours.get('lab', 0)}\t\t\t"
+             f" курсовая работа – {hours.get('course_design', 0)}\t"
+             f" самостоятельная работа – {hours.get('selfstudy', 0)}\t\t")
+    set_text(ps[19], ps[19].text.replace("в 2023 году", "в 2026 году"))
 
-    para(doc, "Составлен в соответствии с федеральным государственным "
-              "образовательным стандартом по специальности и утверждённой "
-              "рабочей программой профессионального модуля.", space_before=6)
-    para(doc, "", space_after=4)
-    para(doc, f"Рассмотрено на заседании цикловой комиссии "
-              f"{header.get('considered_at', '')}", align="left")
-    para(doc, f"Протокол {header.get('protocol', '')}", align="left")
-    para(doc, f"Методист _______________ {header.get('methodist', '')}",
-         align="left")
-    para(doc, f"Зам. председателя _______________ "
-              f"{header.get('chairman', '')}", align="left", space_after=8)
+    table = doc.tables[0]
+    set_cell(table.rows[0].cells[0],
+             "Рассмотрено на заседании цикловой комиссии\n"
+             f"{header.get('considered_at', '')}")
+    set_cell(table.rows[1].cells[0], f"Протокол {header.get('protocol', '')}")
+    set_cell(table.rows[1].cells[2],
+             f"Методист _____________________ {header.get('methodist', '')}")
+    set_cell(table.rows[2].cells[0],
+             f"Председатель _________________ / {header.get('chairman', '')}")
+    set_cell(table.rows[2].cells[2], "« ____ » _____________________ 2026 г.")
+
+
+def sources(doc: Document) -> None:
+    lists = (load("syllabus/sources.yml") or {}).get("lists") or {}
+    ps = doc.paragraphs
+    headings = {"main": ps[25], "additional": ps[27], "internet": ps[29]}
+    for key in ("internet", "additional", "main"):
+        items = lists.get(key) or []
+        if items:
+            append_lines(headings[key], [str(item) for item in items])
 
 
 def lessons_table(doc: Document, data: dict) -> None:
-    widths = [1.2, 7.6, 1.2, 2.8, 4.4, 6.8]
-    out = make_table(doc, ["№", "Наименование разделов и тем", "Часы",
-                           "Тип, вид занятия", "Наглядные пособия и ТСО",
-                           "Домашнее задание"], widths)
+    table = doc.tables[1]
+    rows = list(table.rows[1:])
+    needed = sum(1 + len(s.get("lessons") or []) for s in data.get("sections") or [])
+    while len(rows) < needed:
+        new_tr = copy.deepcopy(table.rows[-1]._tr)
+        table._tbl.append(new_tr)
+        rows.append(_Row(new_tr, table))
+    index = 0
     number = 0
     for section in data.get("sections") or []:
-        row = out.add_row()
+        row = rows[index]
+        index += 1
         merged = row.cells[0].merge(row.cells[-1])
-        merged.text = ""
-        p = merged.paragraphs[0]
-        run = p.add_run(f"Раздел {section.get('number')}. "
-                        f"{section.get('title', '')}")
-        run.bold = True
-        run.font.size = Pt(9)
-        run.font.name = "Times New Roman"
+        set_cell(merged, f"Раздел {section.get('number')}. {section.get('title', '')}")
+        for run in merged.paragraphs[0].runs:
+            run.bold = True
         for lesson in section.get("lessons") or []:
             number += 1
-            add_row(out, [
+            fill_row(rows[index], [
                 str(lesson.get("number", number)),
                 str(lesson.get("title", "")),
                 str(lesson.get("hours", 0)),
                 KIND_LABELS.get(str(lesson.get("kind")), str(lesson.get("kind"))),
                 str(lesson.get("visual", "")),
                 str(lesson.get("homework", "")),
-            ], center=[0, 2, 3])
-
-
-def sources_block(doc: Document, data: dict) -> None:
-    sources = (load("syllabus/sources.yml") or {}).get("lists") or {}
-    if not sources:
-        return
-    para(doc, "Источники", bold=True, align="left", space_before=10)
-    for title, key in (("Основная литература:", "main"),
-                       ("Дополнительная литература:", "additional"),
-                       ("Интернет-ресурсы:", "internet")):
-        items = sources.get(key) or []
-        if not items:
-            continue
-        para(doc, title, bold=True, align="left", space_before=4)
-        for item in items:
-            para(doc, str(item), align="left", size=10)
+            ])
+            index += 1
+    for row in rows[index:]:
+        table._tbl.remove(row._tr)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Сборка syllabus/ktp.docx из ktp.yml")
+    parser = argparse.ArgumentParser(description="Заполнение syllabus/ktp.docx по бланку")
     parser.add_argument("--check", action="store_true", help="только проверить вход")
     args = parser.parse_args()
 
@@ -246,35 +193,19 @@ def main() -> int:
         print("ERROR: syllabus/ktp.yml не заполнен", file=sys.stderr)
         return 1
     if args.check:
-        print(f"КТП: вход читается, занятий {len(lessons)}")
+        print(f"КТП: бланк читается, занятий {len(lessons)}")
         return 0
 
-    doc = Document()
-    style = doc.styles["Normal"]
-    style.font.name = "Times New Roman"
-    style.font.size = Pt(11)
-    style.paragraph_format.space_after = Pt(0)
-    style.paragraph_format.line_spacing = 1.0
-
-    page = doc.sections[0]
-    page.orientation = WD_ORIENT.LANDSCAPE
-    page.page_width, page.page_height = Cm(29.7), Cm(21.0)
-    page.left_margin, page.right_margin = Cm(1.5), Cm(1.0)
-    page.top_margin, page.bottom_margin = Cm(1.2), Cm(1.2)
-
-    header_block(doc, data)
-    doc.add_page_break()
+    doc = Document(TEMPLATE)
+    signature = doc.paragraphs[33]
+    title_page(doc, data)
     lessons_table(doc, data)
-    sources_block(doc, data)
-    teacher = str((data.get("course") or {}).get("teacher", ""))
-    parts = teacher.split()
-    initials = (
-        " ".join(["".join(p[0] + "." for p in parts[1:]), parts[0]]) if parts else ""
-    )
-    para(doc, f"Преподаватель-разработчик _______________________ / {initials}",
-         align="left", space_before=12)
+    sources(doc)
+    set_text(signature,
+             "Преподаватель(и) разработчик(и) _______________________ / "
+             f"{initials(str((data.get('course') or {}).get('teacher', '')))}")
     doc.save(OUT)
-    print(f"КТП: собран {OUT.relative_to(ROOT)}; занятий {len(lessons)}")
+    print(f"КТП: собран {OUT.relative_to(ROOT)} по бланку; занятий {len(lessons)}")
     return 0
 
 

@@ -350,12 +350,34 @@ def report(included: list[str], skipped: list[str], out_md: Path) -> int:
 
 
 def postprocess_docx(docx: Path) -> None:
-    """Доводит DOCX до требований Word: рамки таблиц и уровни заголовков."""
+    """Доводит DOCX до требований колледжа: рамки, стили, поля, заголовки."""
     from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt
 
     document = Document(str(docx))
+
+    normal = document.styles["Normal"]
+    normal.font.name = "Times New Roman"
+    normal.font.size = Pt(14)
+    normal.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    normal.paragraph_format.first_line_indent = Cm(1.5)
+    normal.paragraph_format.line_spacing = 1.0
+    for section in document.sections:
+        section.left_margin = Cm(3.0)
+        section.right_margin = Cm(1.0)
+        section.top_margin = Cm(2.0)
+        section.bottom_margin = Cm(2.0)
+
+    for style in document.styles:
+        name = style.name or ""
+        if name in ("Table", "Compact", "Table Paragraph"):
+            style.font.size = Pt(10)
+        elif name.startswith("Heading"):
+            style.font.name = "Times New Roman"
+
     for table in document.tables:
         tbl_pr = table._tbl.tblPr
         for old in tbl_pr.findall(qn("w:tblBorders")):
